@@ -1338,6 +1338,7 @@ export default {
     'Reply preview': 'Válasz',
     'reposted a note': 'újraközölt egy bejegyzést',
     'voted in a poll': 'szavazott egy szavazáson',
-    'zapped a note': 'zappelt egy bejegyzést'
+    'zapped a note': 'zappelt egy bejegyzést',
+    'Successfully republished to optimal relays': 'Sikeresen újraközzétéve az optimális reléken'
   }
 }

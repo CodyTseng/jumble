@@ -1351,6 +1351,7 @@ export default {
     'Reply preview': 'Reply',
     'reposted a note': 'reposted a note',
     'voted in a poll': 'voted in a poll',
-    'zapped a note': 'zapped a note'
+    'zapped a note': 'zapped a note',
+    'Successfully republished to optimal relays': 'Successfully republished to optimal relays'
   }
 }

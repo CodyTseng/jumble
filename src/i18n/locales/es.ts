@@ -1333,6 +1333,8 @@ export default {
     'Reply preview': 'Respuesta',
     'reposted a note': 'republicó una nota',
     'voted in a poll': 'votó en una encuesta',
-    'zapped a note': 'envió un zap a una nota'
+    'zapped a note': 'envió un zap a una nota',
+    'Successfully republished to optimal relays':
+      'Se volvió a publicar correctamente en los relés óptimos'
   }
 }

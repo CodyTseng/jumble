@@ -1323,6 +1323,7 @@ export default {
     'Reply preview': 'پاسخ',
     'reposted a note': 'یادداشتی را بازنشر کرد',
     'voted in a poll': 'در یک نظرسنجی رأی داد',
-    'zapped a note': 'به یادداشتی زپ فرستاد'
+    'zapped a note': 'به یادداشتی زپ فرستاد',
+    'Successfully republished to optimal relays': 'با موفقیت در رله‌های بهینه بازنشر شد'
   }
 }

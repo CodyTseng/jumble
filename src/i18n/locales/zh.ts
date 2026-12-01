@@ -1314,6 +1314,7 @@ export default {
     'Reply preview': '回复',
     'reposted a note': '转发了一条笔记',
     'voted in a poll': '参与了一项投票',
-    'zapped a note': '向一条笔记打闪'
+    'zapped a note': '向一条笔记打闪',
+    'Successfully republished to optimal relays': '已重新发布到最佳中继器'
   }
 }

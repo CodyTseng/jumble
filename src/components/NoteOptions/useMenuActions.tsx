@@ -101,34 +101,30 @@ export function useMenuActions({
   }, [bookmarkListEvent, event])
 
   const broadcastSubMenu: SubMenuAction[] = useMemo(() => {
-    const items = []
-    if (pubkey && event.pubkey === pubkey) {
-      items.push({
-        label: <div className="text-start"> {t('Optimal relays')}</div>,
-        onClick: async () => {
+    const items: SubMenuAction[] = [
+      {
+        label: <div className="text-start">{t('Optimal relays')}</div>,
+        onClick: () => {
           closeDrawer()
           const promise = async () => {
             const relays = await client.determineTargetRelays(event)
-            if (relays?.length) {
-              await client.publishEvent(relays, event)
+            if (!relays.length) {
+              throw new Error(t('No relays configured'))
             }
+            await client.publishEvent(relays, event)
           }
           toastPromise(promise, {
             loading: t('Republishing...'),
-            success: () => {
-              return t(
-                "Successfully republish to optimal relays (your write relays and mentioned users' read relays)"
-              )
-            },
+            success: t('Successfully republished to optimal relays'),
             error: (err) => {
               return t('Failed to republish to optimal relays: {{error}}', {
-                error: err.message
+                error: formatError(err).join('; ')
               })
             }
           })
         }
-      })
-    }
+      }
+    ]
 
     if (relaySets.length) {
       items.push(
@@ -188,7 +184,7 @@ export function useMenuActions({
     }
 
     return items
-  }, [pubkey, relayUrls, relaySets])
+  }, [closeDrawer, event, relayUrls, relaySets, t])
 
   const menuActions: MenuAction[] = useMemo(() => {
     const actions: MenuAction[] = [

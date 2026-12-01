@@ -1311,6 +1311,7 @@ export default {
     'Reply preview': 'رد',
     'reposted a note': 'أعاد نشر ملاحظة',
     'voted in a poll': 'صوّت في استطلاع',
-    'zapped a note': 'أرسل زاب إلى ملاحظة'
+    'zapped a note': 'أرسل زاب إلى ملاحظة',
+    'Successfully republished to optimal relays': 'تمت إعادة النشر إلى المرحلات المثلى'
   }
 }

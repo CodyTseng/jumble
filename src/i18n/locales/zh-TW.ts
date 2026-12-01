@@ -1314,6 +1314,7 @@ export default {
     'Reply preview': '回覆',
     'reposted a note': '轉發了一則筆記',
     'voted in a poll': '參與了一項投票',
-    'zapped a note': '向一則筆記打閃'
+    'zapped a note': '向一則筆記打閃',
+    'Successfully republished to optimal relays': '已重新發布到最佳中繼器'
   }
 }

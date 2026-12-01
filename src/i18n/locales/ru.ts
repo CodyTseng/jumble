@@ -1331,6 +1331,7 @@ export default {
     'Reply preview': 'Ответ',
     'reposted a note': 'репостнул(а) заметку',
     'voted in a poll': 'проголосовал(а) в опросе',
-    'zapped a note': 'отправил(а) зап заметке'
+    'zapped a note': 'отправил(а) зап заметке',
+    'Successfully republished to optimal relays': 'Успешно переопубликовано на оптимальных реле'
   }
 }

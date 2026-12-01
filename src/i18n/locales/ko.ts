@@ -1307,6 +1307,7 @@ export default {
     'Reply preview': '답글',
     'reposted a note': '님이 노트를 리포스트했습니다',
     'voted in a poll': '님이 투표에 참여했습니다',
-    'zapped a note': '님이 노트에 잽을 보냈습니다'
+    'zapped a note': '님이 노트에 잽을 보냈습니다',
+    'Successfully republished to optimal relays': '최적의 릴레이에 다시 게시했습니다'
   }
 }

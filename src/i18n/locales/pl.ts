@@ -1339,6 +1339,8 @@ export default {
     'Reply preview': 'Odpowiedź',
     'reposted a note': 'udostępnił(a) ponownie wpis',
     'voted in a poll': 'zagłosował(a) w ankiecie',
-    'zapped a note': 'wysłał(a) zap do wpisu'
+    'zapped a note': 'wysłał(a) zap do wpisu',
+    'Successfully republished to optimal relays':
+      'Opublikowano ponownie na optymalnych przekaźnikach'
   }
 }
