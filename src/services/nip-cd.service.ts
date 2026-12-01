@@ -14,7 +14,7 @@ import {
   TNipCdContext
 } from '@/lib/nip-cd'
 import { isValidPubkey } from '@/lib/pubkey'
-import { kinds } from 'nostr-tools'
+import { kinds, type Event } from 'nostr-tools'
 import client from './client.service'
 import indexedDb, { MAX_NIP_CD_CATALOGS, TNipCdCatalogRecord } from './indexed-db.service'
 
@@ -22,6 +22,7 @@ const CATALOG_TTL = 24 * 60 * 60_000
 const RETRY_COOLDOWN = 60_000
 
 type TLocalCatalog = TNipCdCatalogRecord & { commands: TNipCdCommand[] }
+type TCatalogListener = (events: Event[]) => void
 type TRefresh = {
   promise: Promise<boolean>
   querying: boolean
@@ -30,6 +31,7 @@ type TRefresh = {
 
 export class NipCdService {
   private catalogs = new BoundedMap<string, TLocalCatalog>({ maxSize: MAX_NIP_CD_CATALOGS })
+  private catalogListeners = new Map<string, Set<TCatalogListener>>()
   private pending = new Map<string, TRefresh>()
   private retryAfter = new BoundedMap<string, number>({ maxSize: MAX_NIP_CD_CATALOGS })
   private localLoad?: Promise<void>
@@ -70,6 +72,21 @@ export class NipCdService {
       ...record,
       commands: parseNipCdCatalog(record.events)
     })
+    const listeners = this.catalogListeners.get(record.executor)
+    if (listeners?.size) {
+      const events = this.getDefinitionEvents(record.executor)
+      listeners.forEach((listener) => listener(events))
+    }
+  }
+
+  subscribeCatalog(executor: string, listener: TCatalogListener) {
+    const listeners = this.catalogListeners.get(executor) ?? new Set<TCatalogListener>()
+    this.catalogListeners.set(executor, listeners)
+    listeners.add(listener)
+    return () => {
+      listeners.delete(listener)
+      if (!listeners.size) this.catalogListeners.delete(executor)
+    }
   }
 
   /** Both bare and qualified menus read immediately from the local catalog, never the network. */
@@ -81,6 +98,10 @@ export class NipCdService {
 
   async getCachedDefinitionEvents(executor: string) {
     await this.hydrate()
+    return this.getDefinitionEvents(executor)
+  }
+
+  private getDefinitionEvents(executor: string) {
     return (
       this.catalogs.get(executor)?.events.filter((event) => !!parseNipCdDefinition(event)) ?? []
     )

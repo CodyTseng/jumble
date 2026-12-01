@@ -1,8 +1,8 @@
 import CommandSaveButton from '@/components/CommandSaveButton'
 import { SimpleUserAvatar } from '@/components/UserAvatar'
 import { SimpleUsername } from '@/components/Username'
+import { useNipCdCatalog } from '@/hooks/useNipCdCatalog'
 import { toNote } from '@/lib/link'
-import { isValidPubkey } from '@/lib/pubkey'
 import {
   getNipCdCommandAddress,
   getNipCdCommandCoordinate,
@@ -11,9 +11,6 @@ import {
 import { useSecondaryPage } from '@/PageManager'
 import { useInstalledCommands } from '@/providers/InstalledCommandsProvider'
 import client from '@/services/client.service'
-import nipCdService from '@/services/nip-cd.service'
-import type { Event } from 'nostr-tools'
-import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export default function SlashCommandList({ executor }: { executor?: string }) {
@@ -21,28 +18,9 @@ export default function SlashCommandList({ executor }: { executor?: string }) {
   const { push } = useSecondaryPage()
   const installed = useInstalledCommands()
   const isProfile = executor !== undefined
-  const [catalog, setCatalog] = useState<{ executor: string; events: Event[]; loading: boolean }>()
-
-  useEffect(() => {
-    if (!executor || !isValidPubkey(executor)) return
-    let cancelled = false
-    const load = async () => {
-      const cached = await nipCdService.getCachedDefinitionEvents(executor)
-      if (cancelled) return
-      setCatalog({ executor, events: cached, loading: true })
-      const changed = await nipCdService.refresh(executor)
-      const events = changed ? await nipCdService.getCachedDefinitionEvents(executor) : cached
-      if (!cancelled) setCatalog({ executor, events, loading: false })
-    }
-    void load()
-    return () => {
-      cancelled = true
-    }
-  }, [executor])
-
-  const profileCatalog = catalog?.executor === executor ? catalog : undefined
+  const { events, loading: catalogLoading } = useNipCdCatalog(executor)
   const rows = isProfile
-    ? (profileCatalog?.events ?? []).flatMap((event) => {
+    ? events.flatMap((event) => {
         const command = parseNipCdDefinition(event)
         return command
           ? [
@@ -62,10 +40,7 @@ export default function SlashCommandList({ executor }: { executor?: string }) {
         const command = event ? parseNipCdDefinition(event) : undefined
         return { ...reference, command, event, reference }
       })
-  const loading =
-    isProfile && isValidPubkey(executor)
-      ? (profileCatalog?.loading ?? true)
-      : !isProfile && installed.loading
+  const loading = isProfile ? catalogLoading : installed.loading
 
   return (
     <div>
