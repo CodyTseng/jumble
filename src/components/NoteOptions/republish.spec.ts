@@ -61,6 +61,7 @@ describe.each([false, true])('republish menu (%s small screen)', (smallScreen) =
     { account: note.pubkey, protectedEvent: true, available: true },
     { account: undefined, protectedEvent: false, available: true },
     { account: undefined, protectedEvent: true, available: false },
+    { account: anotherPubkey, protectedEvent: false, available: true, noRelays: true },
     {
       account: anotherPubkey,
       protectedEvent: false,
@@ -68,9 +69,9 @@ describe.each([false, true])('republish menu (%s small screen)', (smallScreen) =
       relayError: 'wss://optimal.example: blocked by relay policy'
     }
   ])('offers optimal relays according to account and protection (%#)', async (testCase) => {
-    const { account, protectedEvent, available, relayError } = testCase
+    const { account, protectedEvent, available, noRelays, relayError } = testCase
     const event = { ...note, tags: protectedEvent ? [['-']] : [] }
-    const relays = ['wss://optimal.example']
+    const relays = noRelays ? [] : ['wss://optimal.example']
     state.smallScreen = smallScreen
     state.pubkey = account
     state.determineTargetRelays.mockReset().mockResolvedValue(relays)
@@ -117,6 +118,11 @@ describe.each([false, true])('republish menu (%s small screen)', (smallScreen) =
       expect(optimal).toBeDefined()
       await act(() => optimal!.click())
       expect(state.determineTargetRelays).toHaveBeenCalledExactlyOnceWith(event)
+      if (noRelays) {
+        expect(state.publishEvent).not.toHaveBeenCalled()
+        expect(toast.getToasts()).toHaveLength(0)
+        return
+      }
       expect(state.publishEvent).toHaveBeenCalledExactlyOnceWith(relays, event)
       if (relayError) {
         expect(toast.getToasts()).toContainEqual(
