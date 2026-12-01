@@ -145,7 +145,7 @@ export const BIG_RELAY_URLS = [
   'wss://relay.ditto.pub/'
 ]
 
-export const SEARCHABLE_RELAY_URLS = ['wss://search.nos.today/', 'wss://search.nostrarchives.com/']
+export const SEARCHABLE_RELAY_URLS = ['wss://search.nos.today/']
 
 export const TRENDING_NOTES_RELAY_URLS = ['wss://trending.relays.land/']
 
