@@ -4,10 +4,6 @@
 - Type `/` at the start to browse commands, with your saved commands first. Opening this menu uses locally available definitions. Each suggestion shows the command name, the bot's avatar and name, and a one-line description.
 - Suggestions filter by the outgoing note or reply kind (1 or 1111) and the author when known. Commands with tag or relay requirements may appear before those details are known. Selecting one shows `/command` and the bot's name at the beginning of the draft. Copying the command or publishing the post uses the full `/command@nostr:npub…` text. In published notes, the command label opens its definition. Arguments remain ordinary text after the label.
 
-![Cached commands from two executors in Jumble's post editor](images/nip-cd-command-menu.png)
-
-![The command menu showing Loading during bot discovery](images/nip-cd-command-loading.png)
-
 ## Command definitions
 
 Opening a kind 31992 event shows the command name, what it does, and its arguments in the note body. Opening or quoting a definition does not run the command.
