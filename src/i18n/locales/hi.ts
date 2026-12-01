@@ -1322,6 +1322,8 @@ export default {
     'Reply preview': 'जवाब',
     'reposted a note': 'ने एक नोट दोबारा पोस्ट किया',
     'voted in a poll': 'ने एक पोल में वोट दिया',
-    'zapped a note': 'ने एक नोट को ज़ैप किया'
+    'zapped a note': 'ने एक नोट को ज़ैप किया',
+    'Successfully republished to optimal relays':
+      'सर्वोत्तम रिले पर सफलतापूर्वक पुनः प्रकाशित किया गया'
   }
 }

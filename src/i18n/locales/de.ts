@@ -1344,6 +1344,8 @@ export default {
     'Reply preview': 'Antwort',
     'reposted a note': 'hat einen Beitrag erneut geteilt',
     'voted in a poll': 'hat an einer Umfrage teilgenommen',
-    'zapped a note': 'hat einen Beitrag gezappt'
+    'zapped a note': 'hat einen Beitrag gezappt',
+    'Successfully republished to optimal relays':
+      'Erfolgreich auf optimalen Relays erneut veröffentlicht'
   }
 }

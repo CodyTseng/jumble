@@ -1327,6 +1327,8 @@ export default {
     'Reply preview': 'Yanıt',
     'reposted a note': 'bir notu yeniden paylaştı',
     'voted in a poll': 'bir ankette oy verdi',
-    'zapped a note': 'bir nota zap gönderdi'
+    'zapped a note': 'bir nota zap gönderdi',
+    'Successfully republished to optimal relays':
+      'En uygun aktarıcılarda başarıyla yeniden yayımlandı'
   }
 }

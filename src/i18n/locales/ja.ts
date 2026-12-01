@@ -1323,6 +1323,7 @@ export default {
     'Reply preview': '返信',
     'reposted a note': 'がノートをリポストしました',
     'voted in a poll': 'がアンケートに投票しました',
-    'zapped a note': 'がノートにZapしました'
+    'zapped a note': 'がノートにZapしました',
+    'Successfully republished to optimal relays': '最適なリレーに再公開しました'
   }
 }

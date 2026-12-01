@@ -1346,6 +1346,7 @@ export default {
     'Reply preview': 'Réponse',
     'reposted a note': 'a republié une note',
     'voted in a poll': 'a voté dans un sondage',
-    'zapped a note': 'a envoyé un zap à une note'
+    'zapped a note': 'a envoyé un zap à une note',
+    'Successfully republished to optimal relays': 'Republication réussie sur les relais optimaux'
   }
 }
