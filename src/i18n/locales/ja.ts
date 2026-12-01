@@ -1324,6 +1324,17 @@ export default {
     'reposted a note': 'がノートをリポストしました',
     'voted in a poll': 'がアンケートに投票しました',
     'zapped a note': 'がノートにZapしました',
-    'Successfully republished to optimal relays': '最適なリレーに再公開しました'
+    'Successfully republished to optimal relays': '最適なリレーに再公開しました',
+    'Slash command': 'スラッシュコマンド',
+    Arguments: '引数',
+    Required: '必須',
+    Optional: '任意',
+    Scopes: '適用範囲',
+    'Slash commands': 'スラッシュコマンド',
+    'No slash commands found': 'スラッシュコマンドが見つかりません',
+    'Saved commands': '保存済みのコマンド',
+    Unsave: '保存を解除',
+    'No saved commands yet': '保存済みのコマンドはまだありません',
+    'Could not update saved commands': '保存済みのコマンドを更新できませんでした'
   }
 }

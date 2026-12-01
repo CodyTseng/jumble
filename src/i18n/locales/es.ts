@@ -1335,6 +1335,17 @@ export default {
     'voted in a poll': 'votó en una encuesta',
     'zapped a note': 'envió un zap a una nota',
     'Successfully republished to optimal relays':
-      'Se volvió a publicar correctamente en los relés óptimos'
+      'Se volvió a publicar correctamente en los relés óptimos',
+    'Slash command': 'Comando con barra',
+    Arguments: 'Argumentos',
+    Required: 'Obligatorio',
+    Optional: 'Opcional',
+    Scopes: 'Ámbitos',
+    'Slash commands': 'Comandos de barra',
+    'No slash commands found': 'No se encontraron comandos de barra',
+    'Saved commands': 'Comandos guardados',
+    Unsave: 'Quitar de guardados',
+    'No saved commands yet': 'Todavía no hay comandos guardados',
+    'Could not update saved commands': 'No se pudieron actualizar los comandos guardados'
   }
 }

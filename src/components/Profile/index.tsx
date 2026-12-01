@@ -29,6 +29,7 @@ import FollowedBy from './FollowedBy'
 import Followings from './Followings'
 import ProfileFeed from './ProfileFeed'
 import Relays from './Relays'
+import SlashCommands from './SlashCommands'
 import SpecialFollowButton from './SpecialFollowButton'
 
 export default function Profile({ id }: { id?: string }) {
@@ -193,6 +194,7 @@ export default function Profile({ id }: { id?: string }) {
               <div className="flex max-w-full flex-wrap items-center gap-x-4 gap-y-2">
                 <Followings pubkey={pubkey} />
                 <Relays pubkey={pubkey} />
+                <SlashCommands pubkey={pubkey} />
                 {isSelf && (
                   <SecondaryPageLink to={toMuteList()} className="flex w-fit gap-1 hover:underline">
                     {mutePubkeySet.size}

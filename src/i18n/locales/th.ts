@@ -1304,6 +1304,17 @@ export default {
     'reposted a note': 'รีโพสต์โน้ต',
     'voted in a poll': 'ลงคะแนนในโพล',
     'zapped a note': 'ส่งแซปให้โน้ต',
-    'Successfully republished to optimal relays': 'เผยแพร่ซ้ำไปยังรีเลย์ที่เหมาะสมแล้ว'
+    'Successfully republished to optimal relays': 'เผยแพร่ซ้ำไปยังรีเลย์ที่เหมาะสมแล้ว',
+    'Slash command': 'คำสั่งเครื่องหมายทับ',
+    Arguments: 'อาร์กิวเมนต์',
+    Required: 'จำเป็น',
+    Optional: 'ไม่บังคับ',
+    Scopes: 'ขอบเขต',
+    'Slash commands': 'คำสั่งสแลช',
+    'No slash commands found': 'ไม่พบคำสั่งสแลช',
+    'Saved commands': 'คำสั่งที่บันทึกไว้',
+    Unsave: 'ยกเลิกการบันทึก',
+    'No saved commands yet': 'ยังไม่มีคำสั่งที่บันทึกไว้',
+    'Could not update saved commands': 'อัปเดตคำสั่งที่บันทึกไว้ไม่ได้'
   }
 }

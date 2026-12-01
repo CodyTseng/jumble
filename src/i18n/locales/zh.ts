@@ -1315,6 +1315,17 @@ export default {
     'reposted a note': '转发了一条笔记',
     'voted in a poll': '参与了一项投票',
     'zapped a note': '向一条笔记打闪',
-    'Successfully republished to optimal relays': '已重新发布到最佳中继器'
+    'Successfully republished to optimal relays': '已重新发布到最佳中继器',
+    'Slash command': '斜杠命令',
+    Arguments: '参数',
+    Required: '必填',
+    Optional: '可选',
+    Scopes: '适用范围',
+    'Slash commands': '斜杠命令',
+    'No slash commands found': '未找到斜杠命令',
+    'Saved commands': '已保存的命令',
+    Unsave: '从已保存中移除',
+    'No saved commands yet': '还没有保存的命令',
+    'Could not update saved commands': '无法更新已保存的命令'
   }
 }

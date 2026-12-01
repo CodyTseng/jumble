@@ -1312,6 +1312,17 @@ export default {
     'reposted a note': 'أعاد نشر ملاحظة',
     'voted in a poll': 'صوّت في استطلاع',
     'zapped a note': 'أرسل زاب إلى ملاحظة',
-    'Successfully republished to optimal relays': 'تمت إعادة النشر إلى المرحلات المثلى'
+    'Successfully republished to optimal relays': 'تمت إعادة النشر إلى المرحلات المثلى',
+    'Slash command': 'أمر بشرطة مائلة',
+    Arguments: 'الوسائط',
+    Required: 'مطلوب',
+    Optional: 'اختياري',
+    Scopes: 'النطاقات',
+    'Slash commands': 'أوامر الشرطة المائلة',
+    'No slash commands found': 'لم يتم العثور على أوامر شرطة مائلة',
+    'Saved commands': 'الأوامر المحفوظة',
+    Unsave: 'إلغاء الحفظ',
+    'No saved commands yet': 'لا توجد أوامر محفوظة بعد',
+    'Could not update saved commands': 'تعذّر تحديث الأوامر المحفوظة'
   }
 }

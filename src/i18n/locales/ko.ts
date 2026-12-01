@@ -1308,6 +1308,17 @@ export default {
     'reposted a note': '님이 노트를 리포스트했습니다',
     'voted in a poll': '님이 투표에 참여했습니다',
     'zapped a note': '님이 노트에 잽을 보냈습니다',
-    'Successfully republished to optimal relays': '최적의 릴레이에 다시 게시했습니다'
+    'Successfully republished to optimal relays': '최적의 릴레이에 다시 게시했습니다',
+    'Slash command': '슬래시 명령',
+    Arguments: '인수',
+    Required: '필수',
+    Optional: '선택',
+    Scopes: '적용 범위',
+    'Slash commands': '슬래시 명령',
+    'No slash commands found': '슬래시 명령을 찾을 수 없습니다',
+    'Saved commands': '저장된 명령',
+    Unsave: '저장 취소',
+    'No saved commands yet': '아직 저장된 명령이 없습니다',
+    'Could not update saved commands': '저장된 명령을 업데이트하지 못했습니다'
   }
 }

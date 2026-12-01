@@ -1346,6 +1346,17 @@ export default {
     'voted in a poll': 'hat an einer Umfrage teilgenommen',
     'zapped a note': 'hat einen Beitrag gezappt',
     'Successfully republished to optimal relays':
-      'Erfolgreich auf optimalen Relays erneut veröffentlicht'
+      'Erfolgreich auf optimalen Relays erneut veröffentlicht',
+    'Slash command': 'Slash-Befehl',
+    Arguments: 'Argumente',
+    Required: 'Erforderlich',
+    Optional: 'Optional',
+    Scopes: 'Geltungsbereiche',
+    'Slash commands': 'Slash-Befehle',
+    'No slash commands found': 'Keine Slash-Befehle gefunden',
+    'Saved commands': 'Gespeicherte Befehle',
+    Unsave: 'Speicherung aufheben',
+    'No saved commands yet': 'Noch keine gespeicherten Befehle',
+    'Could not update saved commands': 'Gespeicherte Befehle konnten nicht aktualisiert werden'
   }
 }

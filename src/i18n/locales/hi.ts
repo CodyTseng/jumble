@@ -1324,6 +1324,17 @@ export default {
     'voted in a poll': 'ने एक पोल में वोट दिया',
     'zapped a note': 'ने एक नोट को ज़ैप किया',
     'Successfully republished to optimal relays':
-      'सर्वोत्तम रिले पर सफलतापूर्वक पुनः प्रकाशित किया गया'
+      'सर्वोत्तम रिले पर सफलतापूर्वक पुनः प्रकाशित किया गया',
+    'Slash command': 'स्लैश कमांड',
+    Arguments: 'तर्क',
+    Required: 'ज़रूरी',
+    Optional: 'वैकल्पिक',
+    Scopes: 'दायरे',
+    'Slash commands': 'स्लैश कमांड',
+    'No slash commands found': 'कोई स्लैश कमांड नहीं मिला',
+    'Saved commands': 'सहेजे गए कमांड',
+    Unsave: 'सहेजे गए से हटाएँ',
+    'No saved commands yet': 'अभी कोई कमांड सहेजा नहीं गया है',
+    'Could not update saved commands': 'सहेजे गए कमांड अपडेट नहीं हो सके'
   }
 }

@@ -1329,6 +1329,17 @@ export default {
     'voted in a poll': 'bir ankette oy verdi',
     'zapped a note': 'bir nota zap gönderdi',
     'Successfully republished to optimal relays':
-      'En uygun aktarıcılarda başarıyla yeniden yayımlandı'
+      'En uygun aktarıcılarda başarıyla yeniden yayımlandı',
+    'Slash command': 'Eğik çizgi komutu',
+    Arguments: 'Argümanlar',
+    Required: 'Zorunlu',
+    Optional: 'İsteğe bağlı',
+    Scopes: 'Kapsamlar',
+    'Slash commands': 'Eğik çizgi komutları',
+    'No slash commands found': 'Eğik çizgi komutu bulunamadı',
+    'Saved commands': 'Kaydedilen komutlar',
+    Unsave: 'Kaydı kaldır',
+    'No saved commands yet': 'Henüz kaydedilmiş komut yok',
+    'Could not update saved commands': 'Kaydedilen komutlar güncellenemedi'
   }
 }

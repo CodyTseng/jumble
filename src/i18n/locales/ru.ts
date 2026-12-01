@@ -1332,6 +1332,17 @@ export default {
     'reposted a note': 'репостнул(а) заметку',
     'voted in a poll': 'проголосовал(а) в опросе',
     'zapped a note': 'отправил(а) зап заметке',
-    'Successfully republished to optimal relays': 'Успешно переопубликовано на оптимальных реле'
+    'Successfully republished to optimal relays': 'Успешно переопубликовано на оптимальных реле',
+    'Slash command': 'Слеш-команда',
+    Arguments: 'Аргументы',
+    Required: 'Обязательно',
+    Optional: 'Необязательно',
+    Scopes: 'Области действия',
+    'Slash commands': 'Слеш-команды',
+    'No slash commands found': 'Слеш-команды не найдены',
+    'Saved commands': 'Сохранённые команды',
+    Unsave: 'Убрать из сохранённых',
+    'No saved commands yet': 'Пока нет сохранённых команд',
+    'Could not update saved commands': 'Не удалось обновить сохранённые команды'
   }
 }

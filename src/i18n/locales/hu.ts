@@ -1339,6 +1339,17 @@ export default {
     'reposted a note': 'újraközölt egy bejegyzést',
     'voted in a poll': 'szavazott egy szavazáson',
     'zapped a note': 'zappelt egy bejegyzést',
-    'Successfully republished to optimal relays': 'Sikeresen újraközzétéve az optimális reléken'
+    'Successfully republished to optimal relays': 'Sikeresen újraközzétéve az optimális reléken',
+    'Slash command': 'Perjeles parancs',
+    Arguments: 'Argumentumok',
+    Required: 'Kötelező',
+    Optional: 'Opcionális',
+    Scopes: 'Hatókörök',
+    'Slash commands': 'Perjeles parancsok',
+    'No slash commands found': 'Nem találhatók perjeles parancsok',
+    'Saved commands': 'Mentett parancsok',
+    Unsave: 'Mentés visszavonása',
+    'No saved commands yet': 'Még nincsenek mentett parancsok',
+    'Could not update saved commands': 'Nem sikerült frissíteni a mentett parancsokat'
   }
 }

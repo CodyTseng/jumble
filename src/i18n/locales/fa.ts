@@ -1324,6 +1324,17 @@ export default {
     'reposted a note': 'یادداشتی را بازنشر کرد',
     'voted in a poll': 'در یک نظرسنجی رأی داد',
     'zapped a note': 'به یادداشتی زپ فرستاد',
-    'Successfully republished to optimal relays': 'با موفقیت در رله‌های بهینه بازنشر شد'
+    'Successfully republished to optimal relays': 'با موفقیت در رله‌های بهینه بازنشر شد',
+    'Slash command': 'فرمان اسلش',
+    Arguments: 'آرگومان‌ها',
+    Required: 'الزامی',
+    Optional: 'اختیاری',
+    Scopes: 'محدوده‌ها',
+    'Slash commands': 'فرمان‌های اسلش',
+    'No slash commands found': 'هیچ فرمان اسلشی پیدا نشد',
+    'Saved commands': 'فرمان\u200cهای ذخیره\u200cشده',
+    Unsave: 'لغو ذخیره',
+    'No saved commands yet': 'هنوز فرمانی ذخیره نشده است',
+    'Could not update saved commands': 'به\u200cروزرسانی فرمان\u200cهای ذخیره\u200cشده ممکن نبود'
   }
 }

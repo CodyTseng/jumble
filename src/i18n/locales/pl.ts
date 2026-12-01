@@ -1341,6 +1341,17 @@ export default {
     'voted in a poll': 'zagłosował(a) w ankiecie',
     'zapped a note': 'wysłał(a) zap do wpisu',
     'Successfully republished to optimal relays':
-      'Opublikowano ponownie na optymalnych przekaźnikach'
+      'Opublikowano ponownie na optymalnych przekaźnikach',
+    'Slash command': 'Polecenie z ukośnikiem',
+    Arguments: 'Argumenty',
+    Required: 'Wymagane',
+    Optional: 'Opcjonalne',
+    Scopes: 'Zakresy',
+    'Slash commands': 'Polecenia z ukośnikiem',
+    'No slash commands found': 'Nie znaleziono poleceń z ukośnikiem',
+    'Saved commands': 'Zapisane polecenia',
+    Unsave: 'Usuń z zapisanych',
+    'No saved commands yet': 'Brak zapisanych poleceń',
+    'Could not update saved commands': 'Nie można zaktualizować zapisanych poleceń'
   }
 }

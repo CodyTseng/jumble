@@ -1332,6 +1332,17 @@ export default {
     'reposted a note': 'republicou uma nota',
     'voted in a poll': 'votou em uma enquete',
     'zapped a note': 'enviou um zap para uma nota',
-    'Successfully republished to optimal relays': 'Republicado com sucesso nos relays ideais'
+    'Successfully republished to optimal relays': 'Republicado com sucesso nos relays ideais',
+    'Slash command': 'Comando com barra',
+    Arguments: 'Argumentos',
+    Required: 'Obrigatório',
+    Optional: 'Opcional',
+    Scopes: 'Escopos',
+    'Slash commands': 'Comandos com barra',
+    'No slash commands found': 'Nenhum comando com barra encontrado',
+    'Saved commands': 'Comandos salvos',
+    Unsave: 'Remover dos salvos',
+    'No saved commands yet': 'Ainda não há comandos salvos',
+    'Could not update saved commands': 'Não foi possível atualizar os comandos salvos'
   }
 }

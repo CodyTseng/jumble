@@ -1347,6 +1347,17 @@ export default {
     'reposted a note': 'a republié une note',
     'voted in a poll': 'a voté dans un sondage',
     'zapped a note': 'a envoyé un zap à une note',
-    'Successfully republished to optimal relays': 'Republication réussie sur les relais optimaux'
+    'Successfully republished to optimal relays': 'Republication réussie sur les relais optimaux',
+    'Slash command': 'Commande slash',
+    Arguments: 'Arguments',
+    Required: 'Obligatoire',
+    Optional: 'Facultatif',
+    Scopes: 'Portées',
+    'Slash commands': 'Commandes slash',
+    'No slash commands found': 'Aucune commande slash trouvée',
+    'Saved commands': 'Commandes enregistrées',
+    Unsave: 'Retirer des éléments enregistrés',
+    'No saved commands yet': 'Aucune commande enregistrée pour le moment',
+    'Could not update saved commands': 'Impossible de mettre à jour les commandes enregistrées'
   }
 }

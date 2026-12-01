@@ -1352,6 +1352,17 @@ export default {
     'reposted a note': 'reposted a note',
     'voted in a poll': 'voted in a poll',
     'zapped a note': 'zapped a note',
-    'Successfully republished to optimal relays': 'Successfully republished to optimal relays'
+    'Successfully republished to optimal relays': 'Successfully republished to optimal relays',
+    'Slash command': 'Slash command',
+    Arguments: 'Arguments',
+    Required: 'Required',
+    Optional: 'Optional',
+    Scopes: 'Scopes',
+    'Slash commands': 'Slash commands',
+    'No slash commands found': 'No slash commands found',
+    'Saved commands': 'Saved commands',
+    Unsave: 'Unsave',
+    'No saved commands yet': 'No saved commands yet',
+    'Could not update saved commands': 'Could not update saved commands'
   }
 }
