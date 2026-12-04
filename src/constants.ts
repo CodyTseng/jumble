@@ -1,3 +1,4 @@
+import { BLOSSOM_URI_TOKEN } from './lib/blossom-uri'
 import { kinds } from 'nostr-tools'
 import {
   TFeedTabConfig,
@@ -253,8 +254,9 @@ export const DEFAULT_FEED_TABS: TFeedTabConfig[] = [
   }
 ]
 
-export const URL_REGEX =
+const HTTP_URL_REGEX =
   /https?:\/\/[\w\p{L}\p{N}\p{M}&.\-/?=#@%+_:!~*()$,;'|[\]^]+[^\s.,;:'"(\]}!?，。；："'！？】）]/giu
+export const URL_REGEX = new RegExp(`${HTTP_URL_REGEX.source}|${BLOSSOM_URI_TOKEN.source}`, 'giu')
 export const WS_URL_REGEX =
   /wss?:\/\/[\w\p{L}\p{N}\p{M}&.\-/?=#@%+_:!~*()$,;'|[\]^]+[^\s.,;:'"(\]}!?，。；："'！？】）]/giu
 export const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/

@@ -1,5 +1,8 @@
+import { hasBlossomScheme, parseBlossomUri } from '@/lib/blossom-uri'
 import { cn } from '@/lib/utils'
 import { useContentPolicy } from '@/providers/ContentPolicyProvider'
+import { useUserPreferences } from '@/providers/UserPreferencesProvider'
+import { acquireBlossomUri } from '@/services/blossom-uri-resolver.service'
 import blossomService from '@/services/blossom.service'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -54,6 +57,7 @@ export default function MediaPlayer({
 }) {
   const { t } = useTranslation()
   const { autoLoadMedia } = useContentPolicy()
+  const { allowInsecureConnection } = useUserPreferences()
   const [display, setDisplay] = useState(autoLoadMedia)
   const [detectedMedia, setDetectedMedia] = useState<{
     src: string
@@ -83,17 +87,32 @@ export default function MediaPlayer({
     }
 
     let cancelled = false
+    let release: (() => void) | undefined
     setError(false)
 
     const detect = async () => {
       let extension: string | undefined
       try {
-        extension = new URL(src).pathname.split('.').pop()?.toLowerCase()
+        extension = hasBlossomScheme(src)
+          ? parseBlossomUri(src)?.extension
+          : new URL(src).pathname.split('.').pop()?.toLowerCase()
       } catch {
         // ignore
       }
       if (extension && AUDIO_EXTENSIONS.includes(extension)) {
         if (!cancelled) setDetectedMedia({ src, pubkey, info: { type: 'audio' } })
+        return
+      }
+
+      if (hasBlossomScheme(src)) {
+        const download = acquireBlossomUri(src, pubkey, allowInsecureConnection)
+        release = download.release
+        const url = await download.result
+        if (cancelled) return
+        const info = url && (await probeMediaType(url))
+        if (cancelled) return
+        if (info) setDetectedMedia({ src, pubkey, info })
+        else setError(true)
         return
       }
 
@@ -122,8 +141,9 @@ export default function MediaPlayer({
 
     return () => {
       cancelled = true
+      release?.()
     }
-  }, [src, pubkey, display, mustLoad])
+  }, [src, pubkey, display, mustLoad, allowInsecureConnection])
 
   if (error) {
     return <ExternalLink url={src} />

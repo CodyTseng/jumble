@@ -1,3 +1,4 @@
+import { hasBlossomScheme } from './blossom-uri'
 import {
   EMBEDDED_EVENT_REGEX,
   EMBEDDED_MENTION_REGEX,
@@ -169,9 +170,9 @@ export const EmbeddedUrlParser: TContentParser = (content: string) => {
       type = 'image'
     } else if (isMedia(url)) {
       type = 'media'
-    } else if (url.match(YOUTUBE_URL_REGEX)) {
+    } else if (!hasBlossomScheme(url) && url.match(YOUTUBE_URL_REGEX)) {
       type = 'youtube'
-    } else if (url.match(X_URL_REGEX)) {
+    } else if (!hasBlossomScheme(url) && url.match(X_URL_REGEX)) {
       type = 'x-post'
     }
 

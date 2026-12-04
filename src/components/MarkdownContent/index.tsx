@@ -1,9 +1,10 @@
 import { SecondaryPageLink } from '@/PageManager'
 import { X_URL_REGEX, YOUTUBE_URL_REGEX } from '@/constants'
+import { hasBlossomScheme } from '@/lib/blossom-uri'
 import { toNote, toProfile } from '@/lib/link'
 import { transformMarkdownUrl } from '@/lib/markdown'
 import { getEmojiInfosFromEmojiTags } from '@/lib/tag'
-import { isImage } from '@/lib/url'
+import { isImage, isMedia } from '@/lib/url'
 import { Event } from 'nostr-tools'
 import { Children, useMemo } from 'react'
 import Markdown from 'react-markdown'
@@ -12,6 +13,7 @@ import { EmbeddedHashtag, EmbeddedLNInvoice } from '../Embedded'
 import Emoji from '../Emoji'
 import ExternalLink from '../ExternalLink'
 import ImageWithLightbox from '../ImageWithLightbox'
+import MediaPlayer from '../MediaPlayer'
 import NostrNode from '../NoteContent/LongFormArticle/NostrNode'
 import { remarkNostr } from '../NoteContent/LongFormArticle/remarkNostr'
 import { taskListMarkdownComponents } from '../NoteContent/LongFormArticle/task-list'
@@ -27,6 +29,7 @@ interface Components extends BaseComponents {
   hashtag: InlineComponent
   emoji: InlineComponent
   invoice: InlineComponent
+  blossom: InlineComponent
 }
 
 // A nostr: URL that references a note (note1/nevent1/naddr1) renders as a
@@ -52,93 +55,98 @@ export default function MarkdownContent({ content, event }: { content: string; e
   const emojiInfos = useMemo(() => getEmojiInfosFromEmojiTags(event?.tags), [event?.tags])
   const processedContent = useMemo(() => ensureNostrEmbedsAreStandalone(content), [content])
 
-  const components = useMemo(
-    () =>
-      ({
-        nostr: ({ rawText, bech32Id }) => <NostrNode rawText={rawText} bech32Id={bech32Id} />,
-        ...taskListMarkdownComponents,
-        hashtag: ({ value }) => <EmbeddedHashtag hashtag={value} />,
-        emoji: ({ value }) => {
-          const shortcode = value.slice(1, -1)
-          const emojiInfo = emojiInfos.find((e) => e.shortcode === shortcode)
-          if (!emojiInfo) return value
-          return <Emoji classNames={{ img: 'mb-1' }} emoji={emojiInfo} clickable />
-        },
-        invoice: ({ value }) => <EmbeddedLNInvoice invoice={value} className="mt-2" />,
-        a: ({ href, children }) => {
-          if (!href) return <span>{children}</span>
-          if (href.startsWith('note1') || href.startsWith('nevent1') || href.startsWith('naddr1')) {
-            return (
-              <SecondaryPageLink to={toNote(href)} className="text-primary hover:underline">
-                {children}
-              </SecondaryPageLink>
-            )
-          }
-          if (href.startsWith('npub1') || href.startsWith('nprofile1')) {
-            return (
-              <SecondaryPageLink to={toProfile(href)} className="text-primary hover:underline">
-                {children}
-              </SecondaryPageLink>
-            )
-          }
-          if (YOUTUBE_URL_REGEX.test(href)) {
-            return <YoutubeEmbeddedPlayer url={href} className="mt-2" />
-          }
-          if (X_URL_REGEX.test(href)) {
-            return <XEmbeddedPost url={href} className="mt-2" />
-          }
-          if (isImage(href) && isBareImageLink(href, children)) {
-            return (
-              <ImageWithLightbox
-                upscaleSmall
-                image={{ url: href, pubkey: event?.pubkey }}
-                className="max-h-[80vh] object-contain sm:max-h-[50vh]"
-                classNames={{ wrapper: 'w-fit max-w-full mt-2' }}
-              />
-            )
-          }
-          return <ExternalLink url={href}>{children}</ExternalLink>
-        },
-        h1: ({ children }) => <p className="font-bold">{children}</p>,
-        h2: ({ children }) => <p className="font-bold">{children}</p>,
-        h3: ({ children }) => <p className="font-bold">{children}</p>,
-        h4: ({ children }) => <p className="font-bold">{children}</p>,
-        h5: ({ children }) => <p className="font-bold">{children}</p>,
-        h6: ({ children }) => <p className="font-bold">{children}</p>,
-        p: ({ children }) => <p>{children}</p>,
-        img: ({ src }) => (
-          <ImageWithLightbox
-            upscaleSmall
-            image={{ url: src || '', pubkey: event?.pubkey }}
-            className="max-h-[80vh] object-contain sm:max-h-[50vh]"
-            classNames={{ wrapper: 'w-fit max-w-full mt-2' }}
-          />
-        ),
-        pre: ({ children }) => (
-          <pre className="bg-muted overflow-x-auto rounded-md p-3 text-sm">{children}</pre>
-        ),
-        code: ({ children, className }) => {
-          if (className) {
-            return <code className="wrap-break-word whitespace-pre-wrap">{children}</code>
-          }
-          return <code className="bg-muted rounded px-1 py-0.5 text-sm">{children}</code>
-        },
-        blockquote: ({ children }) => (
-          <blockquote className="border-muted-foreground/30 text-muted-foreground border-s-2 ps-3">
-            {children}
-          </blockquote>
-        ),
-        ul: ({ children }) => <ul className="list-disc ps-8">{children}</ul>,
-        ol: ({ children, start }) => (
-          <ol className="list-decimal ps-8" start={start}>
-            {children}
-          </ol>
-        ),
-        table: MarkdownTable,
-        hr: () => <hr className="border-border" />
-      }) as Components,
-    [event?.pubkey, emojiInfos]
-  )
+  const components = useMemo(() => {
+    const renderImage = (url: string) => (
+      <ImageWithLightbox
+        upscaleSmall
+        image={{ url, pubkey: event?.pubkey }}
+        className="max-h-[80vh] object-contain sm:max-h-[50vh]"
+        classNames={{ wrapper: 'w-fit max-w-full mt-2' }}
+      />
+    )
+    const renderBlossom = (url: string) => {
+      if (isImage(url)) return renderImage(url)
+      if (isMedia(url)) return <MediaPlayer src={url} pubkey={event?.pubkey} className="mt-2" />
+      return <ExternalLink url={url} />
+    }
+    return {
+      nostr: ({ rawText, bech32Id }) => <NostrNode rawText={rawText} bech32Id={bech32Id} />,
+      ...taskListMarkdownComponents,
+      hashtag: ({ value }) => <EmbeddedHashtag hashtag={value} />,
+      emoji: ({ value }) => {
+        const shortcode = value.slice(1, -1)
+        const emojiInfo = emojiInfos.find((e) => e.shortcode === shortcode)
+        if (!emojiInfo) return value
+        return <Emoji classNames={{ img: 'mb-1' }} emoji={emojiInfo} clickable />
+      },
+      invoice: ({ value }) => <EmbeddedLNInvoice invoice={value} className="mt-2" />,
+      blossom: ({ value }) => renderBlossom(value),
+      a: ({ href, children }) => {
+        if (!href) return <span>{children}</span>
+        if (href.startsWith('note1') || href.startsWith('nevent1') || href.startsWith('naddr1')) {
+          return (
+            <SecondaryPageLink to={toNote(href)} className="text-primary hover:underline">
+              {children}
+            </SecondaryPageLink>
+          )
+        }
+        if (href.startsWith('npub1') || href.startsWith('nprofile1')) {
+          return (
+            <SecondaryPageLink to={toProfile(href)} className="text-primary hover:underline">
+              {children}
+            </SecondaryPageLink>
+          )
+        }
+        if (hasBlossomScheme(href)) {
+          return isBareImageLink(href, children) ? (
+            renderBlossom(href)
+          ) : (
+            <ExternalLink url={href}>{children}</ExternalLink>
+          )
+        }
+        if (YOUTUBE_URL_REGEX.test(href)) {
+          return <YoutubeEmbeddedPlayer url={href} className="mt-2" />
+        }
+        if (X_URL_REGEX.test(href)) {
+          return <XEmbeddedPost url={href} className="mt-2" />
+        }
+        if (isImage(href) && isBareImageLink(href, children)) {
+          return renderImage(href)
+        }
+        return <ExternalLink url={href}>{children}</ExternalLink>
+      },
+      h1: ({ children }) => <p className="font-bold">{children}</p>,
+      h2: ({ children }) => <p className="font-bold">{children}</p>,
+      h3: ({ children }) => <p className="font-bold">{children}</p>,
+      h4: ({ children }) => <p className="font-bold">{children}</p>,
+      h5: ({ children }) => <p className="font-bold">{children}</p>,
+      h6: ({ children }) => <p className="font-bold">{children}</p>,
+      p: ({ children }) => <p>{children}</p>,
+      img: ({ src }) => renderImage(src || ''),
+      pre: ({ children }) => (
+        <pre className="bg-muted overflow-x-auto rounded-md p-3 text-sm">{children}</pre>
+      ),
+      code: ({ children, className }) => {
+        if (className) {
+          return <code className="wrap-break-word whitespace-pre-wrap">{children}</code>
+        }
+        return <code className="bg-muted rounded px-1 py-0.5 text-sm">{children}</code>
+      },
+      blockquote: ({ children }) => (
+        <blockquote className="border-muted-foreground/30 text-muted-foreground border-s-2 ps-3">
+          {children}
+        </blockquote>
+      ),
+      ul: ({ children }) => <ul className="list-disc ps-8">{children}</ul>,
+      ol: ({ children, start }) => (
+        <ol className="list-decimal ps-8" start={start}>
+          {children}
+        </ol>
+      ),
+      table: MarkdownTable,
+      hr: () => <hr className="border-border" />
+    } as Components
+  }, [event?.pubkey, emojiInfos])
 
   return (
     <div className="space-y-3 whitespace-normal">

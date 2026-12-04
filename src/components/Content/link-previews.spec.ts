@@ -72,3 +72,13 @@ describe('paragraph link previews', () => {
     )
   })
 })
+
+it('keeps a non-media Blossom reference intact without replacing a web preview', () => {
+  const uri = `blossom:${'a'.repeat(64)}.pdf?xs=https://x.com/user/status/123`
+  expect(parse(`${firstUrl} ${uri}`)).toEqual([
+    { type: 'url', data: firstUrl },
+    { type: 'text', data: ' ' },
+    { type: 'url', data: uri },
+    { type: 'web-preview', data: firstUrl }
+  ])
+})

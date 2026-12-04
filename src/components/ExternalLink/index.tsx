@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { Modal, ModalContent } from '@/components/ui/modal'
+import { hasBlossomScheme } from '@/lib/blossom-uri'
 import { toExternalContent } from '@/lib/link'
 import { getSafeExternalUrl, truncateUrl } from '@/lib/url'
 import { cn } from '@/lib/utils'
@@ -33,7 +34,7 @@ export default function ExternalLink({
   const { isSmallScreen } = useScreenSize()
   const { push } = useSecondaryPage()
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
-  const displayUrl = useMemo(() => truncateUrl(url), [url])
+  const displayUrl = useMemo(() => (hasBlossomScheme(url) ? url : truncateUrl(url)), [url])
   const safeUrl = useMemo(() => getSafeExternalUrl(url), [url])
 
   const openInNewTab = () => {

@@ -1,3 +1,4 @@
+import { hasBlossomScheme } from '@/lib/blossom-uri'
 import { useImageSave } from '@/hooks/useImageSave'
 import { randomString } from '@/lib/random'
 import { cn } from '@/lib/utils'
@@ -67,7 +68,7 @@ export default function ImageWithLightbox({
   const handlePhotoClick = (event: React.MouseEvent) => {
     event.stopPropagation()
     event.preventDefault()
-    setIndex(0)
+    if (!hasBlossomScheme(lightboxUrl)) setIndex(0)
   }
 
   return (

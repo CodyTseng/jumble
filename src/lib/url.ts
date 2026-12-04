@@ -1,3 +1,5 @@
+import { hasBlossomScheme, parseBlossomUri } from './blossom-uri.ts'
+
 export function isWebsocketUrl(url: string): boolean {
   try {
     const protocol = new URL(url).protocol
@@ -208,6 +210,11 @@ export function isMedia(url: string) {
 }
 
 function checkFileExtension(url: string, extensions: string[]): boolean {
+  if (hasBlossomScheme(url)) {
+    const reference = parseBlossomUri(url)
+    return !!reference && extensions.includes(`.${reference.extension}`)
+  }
+
   try {
     // A base lets us inspect relative paths without a document URL.
     const u = new URL(url.toLowerCase(), 'https://example.invalid')

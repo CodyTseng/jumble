@@ -402,3 +402,30 @@ describe('bare domains', () => {
     expect(bareUrls('write to hello@jumble.social')).toEqual([])
   })
 })
+
+describe('Blossom URLs in note content', () => {
+  it('keeps the complete URI, repeated and encoded hints, and surrounding punctuation', () => {
+    const uri = `blossom:${'a'.repeat(64)}.PNG?xs=https://cdn.example.com&xs=cdn%2Eexample.net&sz=123`
+    expect(
+      parseContent(`Photo (${uri}), see example.com`, [...PARSERS, EmbeddedBareDomainParser])
+    ).toEqual([
+      { type: 'text', data: 'Photo (' },
+      { type: 'images', data: [uri] },
+      { type: 'text', data: '), see ' },
+      { type: 'bare-url', data: 'example.com' }
+    ])
+  })
+
+  it('uses the reference extension and ignores filename parameters on non-media blobs', () => {
+    const audio = `blossom:${'b'.repeat(64)}.mp3?xs=cdn.example.com`
+    const document = `blossom:${'c'.repeat(64)}.bin?filename=photo.png`
+    expect(
+      types(`${audio}
+${document}`)
+    ).toEqual(['media', 'text', 'url'])
+  })
+
+  it('leaves ordinary blossom: prose and a malformed reference alone', () => {
+    expect(types('blossom: the flowers blossom:abcd.jpg')).toEqual(['text'])
+  })
+})

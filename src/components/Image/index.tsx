@@ -133,7 +133,7 @@ function ImageContent({
           )}
         </div>
       )}
-      {!hasError && (
+      {!hasError && imageUrl && (
         <img
           src={imageUrl}
           alt={alt}
