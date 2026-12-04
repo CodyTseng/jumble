@@ -9,7 +9,7 @@ import {
   isReplaceableEvent
 } from '@/lib/event'
 import { getZapInfoFromEvent } from '@/lib/event-metadata'
-import { getDefaultRelayUrls, mergeRelayUrls } from '@/lib/relay'
+import { getDefaultRelayUrls, getInteractionRelayUrls, mergeRelayUrls } from '@/lib/relay'
 import { getEmojiInfosFromEmojiTags, tagNameEquals } from '@/lib/tag'
 import client from '@/services/client.service'
 import lightning from '@/services/lightning.service'
@@ -40,9 +40,14 @@ export type TStuffStats = {
   updatedAt?: number
 }
 
+const relayCursors = Symbol('relayCursors')
+type TCachedStuffStats = Partial<TStuffStats> & {
+  [relayCursors]?: Map<string, { filterKey: string; since: number }>
+}
+
 class StuffStatsService {
   static instance: StuffStatsService
-  private stuffStatsMap = new BoundedMap<string, Partial<TStuffStats>>({ maxSize: 2_000 })
+  private stuffStatsMap = new BoundedMap<string, TCachedStuffStats>({ maxSize: 2_000 })
   private stuffStatsSubscribers = new Map<string, Set<() => void>>()
 
   constructor() {
@@ -58,11 +63,6 @@ class StuffStatsService {
         ? { event: undefined, externalContent: stuff }
         : { event: stuff, externalContent: undefined }
     const key = event ? getEventKey(event) : externalContent
-    const oldStats = this.stuffStatsMap.get(key)
-    let since: number | undefined
-    if (oldStats?.updatedAt) {
-      since = oldStats.updatedAt
-    }
     const authorPubkey = event ? getEventAuthorPubkey(event) : undefined
     const [relayList, authorProfile] = authorPubkey
       ? await Promise.all([client.fetchRelayList(authorPubkey), client.fetchProfile(authorPubkey)])
@@ -168,29 +168,53 @@ class StuffStatsService {
       }
     }
 
-    if (since) {
-      filters.forEach((filter) => {
-        filter.since = since
-      })
+    const relays = event
+      ? getInteractionRelayUrls({
+          authorReadRelays: relayList?.read ?? [],
+          seenOnRelays: client.getSeenEventRelayUrls(event.id),
+          isProtected: isProtectedEvent(event)
+        })
+      : mergeRelayUrls(5, getDefaultRelayUrls())
+
+    const startedAt = dayjs().unix()
+    // The same cache item can be queried with a different event version or account.
+    const filterKey = JSON.stringify(filters)
+    const cursors = this.stuffStatsMap.get(key)?.[relayCursors]
+    const relaysBySince = new Map<number | undefined, string[]>()
+    for (const relay of relays) {
+      const cursor = cursors?.get(relay)
+      const since = cursor?.filterKey === filterKey ? cursor.since : undefined
+      const group = relaysBySince.get(since) ?? []
+      group.push(relay)
+      relaysBySince.set(since, group)
     }
 
-    const seenOnRelayUrls = event ? client.getSeenEventRelayUrls(event.id) : []
-    const baseRelays = mergeRelayUrls(5, relayList?.read ?? [], getDefaultRelayUrls())
-    const relays =
-      event && isProtectedEvent(event)
-        ? mergeRelayUrls(baseRelays, seenOnRelayUrls)
-        : mergeRelayUrls(5, baseRelays, seenOnRelayUrls)
+    const completedRelays = new Set<string>()
+    await Promise.all(
+      Array.from(relaysBySince, ([since, urls]) =>
+        client.fetchEvents(
+          urls,
+          since === undefined ? filters : filters.map((f) => ({ ...f, since })),
+          {
+            onevent: (evt) => this.updateStuffStatsByEvents([evt]),
+            onReadComplete: (url) => completedRelays.add(url)
+          }
+        )
+      )
+    )
 
-    const events: Event[] = []
-    await client.fetchEvents(relays, filters, {
-      onevent: (evt) => {
-        this.updateStuffStatsByEvents([evt])
-        events.push(evt)
+    const currentStats = this.stuffStatsMap.get(key)
+    const nextCursors = new Map(currentStats?.[relayCursors])
+    for (const relay of completedRelays) {
+      const previous = nextCursors.get(relay)
+      if (!previous || previous.since <= startedAt) {
+        nextCursors.set(relay, { filterKey, since: startedAt })
       }
-    })
+    }
     this.stuffStatsMap.set(key, {
-      ...(this.stuffStatsMap.get(key) ?? {}),
-      updatedAt: dayjs().unix()
+      ...currentStats,
+      [relayCursors]: nextCursors,
+      updatedAt: Math.max(currentStats?.updatedAt ?? 0, startedAt)
     })
     return this.stuffStatsMap.get(key) ?? {}
   }

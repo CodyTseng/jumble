@@ -1,8 +1,12 @@
-import { NostrEvent, kinds } from 'nostr-tools'
+import { Filter, NostrEvent, kinds } from 'nostr-tools'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   addEventToCache: vi.fn(),
+  fetchRelayList: vi.fn(),
+  getEventsFromIndexed: vi.fn(() => Promise.resolve([])),
+  getSeenEventRelayUrls: vi.fn(),
+  subscribeTimeline: vi.fn(),
   getEventHints: vi.fn(() => []),
   putEvents: vi.fn(() => Promise.resolve())
 }))
@@ -10,7 +14,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/services/client.service', () => ({
   default: {
     addEventToCache: mocks.addEventToCache,
-    getEventHints: mocks.getEventHints
+    getEventHints: mocks.getEventHints,
+    getEventHint: () => '',
+    fetchRelayList: mocks.fetchRelayList,
+    getEventsFromIndexed: mocks.getEventsFromIndexed,
+    getSeenEventRelayUrls: mocks.getSeenEventRelayUrls,
+    subscribeTimeline: mocks.subscribeTimeline
   }
 }))
 
@@ -24,8 +33,8 @@ vi.mock('@/services/lightning.service', () => ({
   default: {}
 }))
 
-vi.mock('@/lib/relay', () => ({
-  getDefaultRelayUrls: () => []
+vi.mock('@/services/local-storage.service', () => ({
+  default: { getDefaultRelayUrls: () => ['wss://default.example/'] }
 }))
 
 function makeReply(id: string, parentId: string, rootId: string): NostrEvent {
@@ -122,4 +131,34 @@ describe('ThreadService ID topology', () => {
     )
     expect(changed).toHaveBeenCalledTimes(1)
   })
+})
+
+it('loads a reply from a seen-on relay even with a full author read list', async () => {
+  const threadService = (await import('./thread.service')).default
+  const event = { ...makeReply('1'.repeat(64), '', ''), tags: [] }
+  const reply = makeReply('2'.repeat(64), event.id, event.id)
+  const seenOn = 'wss://seen.example/'
+  const read = Array.from({ length: 5 }, (_, index) => `wss://author${index}.example/`)
+  mocks.fetchRelayList.mockResolvedValue({ read })
+  mocks.getSeenEventRelayUrls.mockReturnValue(['wss://seen.example'])
+  mocks.subscribeTimeline.mockImplementation(
+    (
+      requests: { urls: string[]; filter: Filter }[],
+      { onEvents }: { onEvents: (events: NostrEvent[], eosed: boolean) => void }
+    ) => {
+      const replyRequest = requests.find(({ filter }) => filter['#e']?.includes(event.id))
+      onEvents(replyRequest?.urls.includes(seenOn) ? [reply] : [], true)
+      return Promise.resolve({ closer: vi.fn(), timelineKey: 'thread' })
+    }
+  )
+
+  await threadService.subscribe(event)
+
+  expect(threadService.getThread(event.id)).toEqual([reply.id])
+  expect(
+    mocks.subscribeTimeline.mock.calls[0][0].map(({ urls }: { urls: string[] }) => urls)
+  ).toEqual([
+    [...read, seenOn, 'wss://default.example/'],
+    [...read, seenOn, 'wss://default.example/']
+  ])
 })
