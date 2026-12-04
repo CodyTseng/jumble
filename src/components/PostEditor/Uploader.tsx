@@ -13,7 +13,7 @@ export default function Uploader({
   multiple = true,
   validateFile
 }: {
-  children: React.ReactNode
+  children: React.ReactNode | ((openFilePicker: () => void) => React.ReactNode)
   onUploadSuccess: ({ url, tags }: { url: string; tags: string[][] }, file: File) => void
   onUploadStart?: (file: File, cancel: () => void) => void
   onUploadEnd?: (file: File) => void
@@ -74,7 +74,11 @@ export default function Uploader({
 
   return (
     <div className={className}>
-      <div onClick={handleUploadClick}>{children}</div>
+      {typeof children === 'function' ? (
+        children(handleUploadClick)
+      ) : (
+        <div onClick={handleUploadClick}>{children}</div>
+      )}
       <input
         type="file"
         ref={fileInputRef}

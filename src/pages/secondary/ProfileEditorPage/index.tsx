@@ -12,7 +12,7 @@ import { generateImageByPubkey } from '@/lib/pubkey'
 import { isEmail } from '@/lib/utils'
 import { useSecondaryPage } from '@/PageManager'
 import { useNostr } from '@/providers/NostrProvider'
-import { Loader, Upload } from 'lucide-react'
+import { Camera, Loader } from 'lucide-react'
 import { forwardRef, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -124,6 +124,8 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
       setSaving(false)
       pop()
     } catch (error) {
+      setSaving(false)
+      setHasChanged(true)
       const errors = formatError(error)
       errors.forEach((err) => {
         toast.error(`${t('Failed to save profile')}: ${err}`, { duration: 10_000 })
@@ -143,7 +145,11 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
 
   const controls = (
     <div className="pe-3">
-      <Button className="w-16 rounded-full" onClick={save} disabled={saving || !hasChanged}>
+      <Button
+        className="w-16 rounded-full"
+        onClick={save}
+        disabled={saving || uploadingAvatar || uploadingBanner || !hasChanged}
+      >
         {saving ? <Loader className="animate-spin" /> : t('Save')}
       </Button>
     </div>
@@ -151,71 +157,59 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
 
   return (
     <SecondaryPageLayout ref={ref} index={index} title={profile.username} controls={controls}>
-      <div className="relative mb-2 bg-cover bg-center">
+      <div className="relative mb-2">
+        <ProfileBanner banner={banner} pubkey={account.pubkey} />
         <Uploader
           onUploadSuccess={onBannerUploadSuccess}
           onUploadStart={() => setUploadingBanner(true)}
           onUploadEnd={() => setUploadingBanner(false)}
-          className="relative w-full cursor-pointer"
+          className="absolute end-2 top-2 z-10"
           accept={PROFILE_IMAGE_ACCEPT}
           multiple={false}
         >
-          <ProfileBanner banner={banner} pubkey={account.pubkey} />
-          <div className="bg-muted/30 absolute top-0 flex h-full w-full flex-col items-center justify-center">
-            {uploadingBanner ? <Loader size={36} className="animate-spin" /> : <Upload size={36} />}
-          </div>
+          {(openFilePicker) => (
+            <ImageUploadButton
+              label={`${t('Upload')} · ${t('Banner URL')}`}
+              uploading={uploadingBanner}
+              disabled={saving}
+              onClick={openFilePicker}
+            />
+          )}
         </Uploader>
-        <Uploader
-          onUploadSuccess={onAvatarUploadSuccess}
-          onUploadStart={() => setUploadingAvatar(true)}
-          onUploadEnd={() => setUploadingAvatar(false)}
-          className="border-background absolute bottom-0 left-4 h-24 w-24 translate-y-1/2 cursor-pointer rounded-full border-4"
-          accept={PROFILE_IMAGE_ACCEPT}
-          multiple={false}
-          validateFile={(file) =>
-            file.size > MAX_AVATAR_FILE_SIZE
-              ? t('Avatar image must be {{size}} MB or smaller', {
-                  size: MAX_AVATAR_FILE_SIZE_MB
-                })
-              : undefined
-          }
-        >
-          <Avatar className="h-full w-full">
-            <AvatarImage src={avatar} className="object-cover object-center" />
+        <div className="border-background absolute start-4 bottom-0 z-10 size-24 translate-y-1/2 rounded-full border-4">
+          <Avatar className="size-full">
+            <AvatarImage src={avatar || undefined} alt="" className="object-cover object-center" />
             <AvatarFallback>
-              <img src={defaultImage} />
+              <img src={defaultImage} alt="" />
             </AvatarFallback>
           </Avatar>
-          <div className="bg-muted/30 absolute top-0 flex h-full w-full flex-col items-center justify-center rounded-full">
-            {uploadingAvatar ? <Loader className="animate-spin" /> : <Upload />}
-          </div>
-        </Uploader>
+          <Uploader
+            onUploadSuccess={onAvatarUploadSuccess}
+            onUploadStart={() => setUploadingAvatar(true)}
+            onUploadEnd={() => setUploadingAvatar(false)}
+            className="absolute -end-2 -bottom-2"
+            accept={PROFILE_IMAGE_ACCEPT}
+            multiple={false}
+            validateFile={(file) =>
+              file.size > MAX_AVATAR_FILE_SIZE
+                ? t('Avatar image must be {{size}} MB or smaller', {
+                    size: MAX_AVATAR_FILE_SIZE_MB
+                  })
+                : undefined
+            }
+          >
+            {(openFilePicker) => (
+              <ImageUploadButton
+                label={`${t('Upload')} · ${t('Avatar URL')}`}
+                uploading={uploadingAvatar}
+                disabled={saving}
+                onClick={openFilePicker}
+              />
+            )}
+          </Uploader>
+        </div>
       </div>
       <div className="flex flex-col gap-4 px-4 pt-14">
-        <Item>
-          <Label htmlFor="profile-avatar-url-input">{t('Avatar URL')}</Label>
-          <Input
-            id="profile-avatar-url-input"
-            value={avatar}
-            placeholder="https://..."
-            onChange={(e) => {
-              setAvatar(e.target.value)
-              setHasChanged(true)
-            }}
-          />
-        </Item>
-        <Item>
-          <Label htmlFor="profile-banner-url-input">{t('Banner URL')}</Label>
-          <Input
-            id="profile-banner-url-input"
-            value={banner}
-            placeholder="https://..."
-            onChange={(e) => {
-              setBanner(e.target.value)
-              setHasChanged(true)
-            }}
-          />
-        </Item>
         <Item>
           <Label htmlFor="profile-username-input">{t('Display Name')}</Label>
           <Input
@@ -231,7 +225,9 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
           <Label htmlFor="profile-about-textarea">{t('Bio')}</Label>
           <Textarea
             id="profile-about-textarea"
-            className="h-44"
+            dir="auto"
+            rows={2}
+            className="supports-not-[field-sizing:content]:resize-y field-sizing-content max-h-64 min-h-16"
             value={about}
             onChange={(e) => {
               setAbout(e.target.value)
@@ -299,6 +295,30 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
             <div className="text-destructive ps-3 text-xs">{silentPaymentAddressError}</div>
           )}
         </Item>
+        <Item>
+          <Label htmlFor="profile-avatar-url-input">{t('Avatar URL')}</Label>
+          <Input
+            id="profile-avatar-url-input"
+            value={avatar}
+            placeholder="https://..."
+            onChange={(e) => {
+              setAvatar(e.target.value)
+              setHasChanged(true)
+            }}
+          />
+        </Item>
+        <Item>
+          <Label htmlFor="profile-banner-url-input">{t('Banner URL')}</Label>
+          <Input
+            id="profile-banner-url-input"
+            value={banner}
+            placeholder="https://..."
+            onChange={(e) => {
+              setBanner(e.target.value)
+              setHasChanged(true)
+            }}
+          />
+        </Item>
       </div>
     </SecondaryPageLayout>
   )
@@ -308,4 +328,34 @@ export default ProfileEditorPage
 
 function Item({ children }: { children: React.ReactNode }) {
   return <div className="grid gap-2">{children}</div>
+}
+
+function ImageUploadButton({
+  label,
+  uploading,
+  disabled,
+  onClick
+}: {
+  label: string
+  uploading: boolean
+  disabled: boolean
+  onClick: () => void
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="icon"
+      className="hover:bg-background hover:border-foreground size-11 rounded-full shadow-sm aria-disabled:cursor-default [&_svg]:size-5"
+      aria-label={label}
+      title={label}
+      aria-busy={uploading}
+      aria-disabled={uploading || disabled}
+      onClick={() => {
+        if (!uploading && !disabled) onClick()
+      }}
+    >
+      {uploading ? <Loader className="animate-spin" /> : <Camera />}
+    </Button>
+  )
 }
