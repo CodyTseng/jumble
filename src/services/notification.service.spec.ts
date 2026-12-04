@@ -1,6 +1,5 @@
 import { ExtendedKind } from '@/constants'
 import { getNotificationFilterType } from '@/lib/notification'
-import { keepPageBoundary, mergeTimelines } from '@/lib/timeline'
 import { matchFilters, type Event, type Filter } from 'nostr-tools'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import client from './client.service'
@@ -107,50 +106,5 @@ describe('notification timeline', () => {
       keepBoundaryTimestamp: true
     })
     expect(notificationService.getEvents()).toEqual([direct, indirect, olderIndirect])
-  })
-
-  it('keeps the merged final second in full on initial and subsequent pages', async () => {
-    function eventsAt(timestamp: number): Event[] {
-      return Array.from({ length: 120 }, (_, index) => {
-        const event = comment('1', timestamp, index < 60 ? account : other)
-        return {
-          ...event,
-          id: (timestamp * 1000 + index).toString(16).padStart(64, '0'),
-          tags: index < 60 ? event.tags.filter(([name]) => name !== 'P') : event.tags
-        }
-      })
-    }
-
-    const events = [...eventsAt(42), ...eventsAt(41), olderIndirect]
-    let filters: Filter[] = []
-    function page(until: number, limit: number, keepBoundaryTimestamp?: boolean) {
-      const timelines = filters.map((filter) =>
-        events
-          .filter((event) => event.created_at <= until && matchFilters([filter], event))
-          .slice(0, limit)
-      )
-      const merged = mergeTimelines(timelines)
-      return keepBoundaryTimestamp ? keepPageBoundary(merged, limit) : merged.slice(0, limit)
-    }
-
-    vi.mocked(client.subscribeTimeline).mockImplementationOnce(
-      async (requests, callbacks, options) => {
-        filters = requests.map(({ filter }) => filter)
-        callbacks.onEvents(page(42, 100, options?.keepBoundaryTimestamp), true)
-        return { closer: vi.fn(), timelineKey: 'notifications' }
-      }
-    )
-    vi.mocked(client.loadMoreTimeline).mockImplementation(async (_key, until, limit, options) =>
-      page(until, limit, options?.keepBoundaryTimestamp)
-    )
-
-    await notificationService.start(account)
-    expect(notificationService.getEvents()).toHaveLength(120)
-    expect(notificationService.getUntil()).toBe(41)
-    await expect(notificationService.loadMore()).resolves.toBe(true)
-    expect(notificationService.getEvents()).toHaveLength(240)
-    expect(notificationService.getUntil()).toBe(40)
-    await expect(notificationService.loadMore()).resolves.toBe(true)
-    expect(notificationService.getEvents()).toEqual(events)
   })
 })

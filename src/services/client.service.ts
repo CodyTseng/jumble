@@ -524,10 +524,10 @@ class ClientService extends EventTarget {
     if (!timeline) return []
 
     if (!Array.isArray(timeline)) {
-      return this._loadMoreTimeline(key, until, limit)
+      return this._loadMoreTimeline(key, until, limit, keepBoundaryTimestamp)
     }
     const timelines = await Promise.all(
-      timeline.map((key) => this._loadMoreTimeline(key, until, limit))
+      timeline.map((key) => this._loadMoreTimeline(key, until, limit, keepBoundaryTimestamp))
     )
 
     const eventIdSet = new Set<string>()
@@ -766,43 +766,81 @@ class ClientService extends EventTarget {
     }
   }
 
-  private async _loadMoreTimeline(key: string, until: number, limit: number) {
+  private async _loadMoreTimeline(
+    key: string,
+    until: number,
+    limit: number,
+    keepBoundaryTimestamp: boolean
+  ) {
     const timeline = this.timelines.get(key)
     if (!timeline || Array.isArray(timeline)) return []
 
     const { filter, urls, refs } = timeline
     const startIdx = refs.findIndex(([, createdAt]) => createdAt <= until)
+    let endIdx = startIdx + limit
+    if (keepBoundaryTimestamp && startIdx >= 0 && endIdx < refs.length) {
+      const boundary = refs[endIdx - 1]?.[1]
+      while (endIdx < refs.length && refs[endIdx][1] === boundary) {
+        endIdx++
+      }
+    }
     const cachedEvents =
       startIdx >= 0
         ? ((
-            await this.eventDataLoader.loadMany(
-              refs.slice(startIdx, startIdx + limit).map(([id]) => id)
-            )
+            await this.eventDataLoader.loadMany(refs.slice(startIdx, endIdx).map(([id]) => id))
           ).filter((evt) => !!evt && !(evt instanceof Error)) as NEvent[])
         : []
     if (cachedEvents.length >= limit) {
       return cachedEvents
     }
 
-    until = cachedEvents.length ? cachedEvents[cachedEvents.length - 1].created_at - 1 : until
-    limit = limit - cachedEvents.length
-    let events = await this.query(urls, { ...filter, until, limit })
+    const cachedBoundary = cachedEvents.at(-1)?.created_at
+    const remaining = limit - cachedEvents.length
+    // A relay can replay cached events at the inclusive boundary. Allow room for
+    // those IDs so the request can still fill the page with unseen events.
+    const overlapIds = new Set(
+      keepBoundaryTimestamp
+        ? cachedEvents.filter((event) => event.created_at === cachedBoundary).map(({ id }) => id)
+        : []
+    )
+    const queryUntil =
+      cachedBoundary === undefined ? until : cachedBoundary - (keepBoundaryTimestamp ? 0 : 1)
+    let events = await this.query(urls, {
+      ...filter,
+      until: queryUntil,
+      limit: remaining + overlapIds.size
+    })
+    events = events.filter(({ id }) => !overlapIds.has(id))
     events.forEach((evt) => {
       this.addEventToCache(evt)
     })
-    events = events.sort((a, b) => compareEvents(b, a)).slice(0, limit)
+    events.sort((a, b) => compareEvents(b, a))
+    events = keepBoundaryTimestamp
+      ? keepPageBoundary(events, remaining)
+      : events.slice(0, remaining)
 
-    // Prevent concurrent requests from duplicating the same event
-    const lastRefCreatedAt = refs.length > 0 ? refs[refs.length - 1][1] : dayjs().unix()
-    timeline.refs.push(
-      ...events
-        .filter((evt) => evt.created_at < lastRefCreatedAt)
-        .map((evt) => [evt.id, evt.created_at] as TTimelineRef)
-    )
-    if (timeline.refs.length > TIMELINE_MAX_REFS) {
-      timeline.refs.length = TIMELINE_MAX_REFS
+    // Prevent concurrent requests from duplicating the same event.
+    const lastRefCreatedAt = refs.at(-1)?.[1] ?? dayjs().unix()
+    const lastSecondIds = keepBoundaryTimestamp
+      ? new Set(refs.filter(([, time]) => time === lastRefCreatedAt).map(([id]) => id))
+      : undefined
+    const newRefs = events
+      .filter(
+        ({ id, created_at }) =>
+          created_at < lastRefCreatedAt ||
+          (created_at === lastRefCreatedAt && lastSecondIds && !lastSecondIds.has(id))
+      )
+      .map((evt) => [evt.id, evt.created_at] as TTimelineRef)
+    refs.push(...newRefs)
+    if (newRefs[0]?.[1] === lastRefCreatedAt) {
+      refs.sort(([idA, timeA], [idB, timeB]) => timeB - timeA || idA.localeCompare(idB))
     }
-    return [...cachedEvents, ...events]
+    if (refs.length > TIMELINE_MAX_REFS) {
+      refs.length = TIMELINE_MAX_REFS
+    }
+
+    const page = [...cachedEvents, ...events]
+    return overlapIds.size > 0 ? page.sort((a, b) => compareEvents(b, a)) : page
   }
 
   /** =========== Event =========== */
