@@ -12,7 +12,7 @@ import { generateImageByPubkey } from '@/lib/pubkey'
 import { isEmail } from '@/lib/utils'
 import { useSecondaryPage } from '@/PageManager'
 import { useNostr } from '@/providers/NostrProvider'
-import { Camera, Loader } from 'lucide-react'
+import { ImageUp, Loader } from 'lucide-react'
 import { forwardRef, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -163,7 +163,7 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
           onUploadSuccess={onBannerUploadSuccess}
           onUploadStart={() => setUploadingBanner(true)}
           onUploadEnd={() => setUploadingBanner(false)}
-          className="absolute end-2 top-2 z-10"
+          className="absolute inset-0 z-10 flex items-start justify-end p-2"
           accept={PROFILE_IMAGE_ACCEPT}
           multiple={false}
         >
@@ -187,7 +187,7 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
             onUploadSuccess={onAvatarUploadSuccess}
             onUploadStart={() => setUploadingAvatar(true)}
             onUploadEnd={() => setUploadingAvatar(false)}
-            className="absolute -end-2 -bottom-2"
+            className="absolute inset-0 -me-2 -mb-2 flex items-end justify-end"
             accept={PROFILE_IMAGE_ACCEPT}
             multiple={false}
             validateFile={(file) =>
@@ -342,11 +342,12 @@ function ImageUploadButton({
   onClick: () => void
 }) {
   return (
+    // Stretch the button's hit area over its image while keeping the focus ring on the badge.
     <Button
       type="button"
       variant="outline"
       size="icon"
-      className="hover:bg-background hover:border-foreground size-11 rounded-full shadow-sm aria-disabled:cursor-default [&_svg]:size-5"
+      className="hover:bg-background hover:border-foreground size-11 rounded-full shadow-sm after:absolute after:inset-0 after:content-[''] aria-disabled:cursor-default [&_svg]:size-5"
       aria-label={label}
       title={label}
       aria-busy={uploading}
@@ -355,7 +356,7 @@ function ImageUploadButton({
         if (!uploading && !disabled) onClick()
       }}
     >
-      {uploading ? <Loader className="animate-spin" /> : <Camera />}
+      {uploading ? <Loader className="animate-spin" /> : <ImageUp />}
     </Button>
   )
 }
