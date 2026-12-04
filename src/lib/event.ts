@@ -4,6 +4,7 @@ import { isReplaceableEvent } from './event-core'
 import { tagNameEquals } from './tag'
 
 export * from './event-core'
+export { minePow } from './event-pow'
 
 export function getNoteBech32Id(event: Event) {
   const hints = client.getEventHints(event.id).slice(0, 2)

@@ -175,6 +175,8 @@ describe('LongFormEditorPage mention activation', () => {
       expect(mocks.publish).toHaveBeenCalledOnce()
       expect(mocks.publish.mock.calls[0][1]).toEqual({
         minPow: 12,
+        powSignal: expect.any(AbortSignal),
+        onPowComplete: expect.any(Function),
         additionalRelayUrls: [],
         specifiedRelayUrls: undefined
       })
@@ -223,6 +225,8 @@ describe('LongFormEditorPage mention activation', () => {
     )
     expect(mocks.publish.mock.calls[0][1]).toEqual({
       minPow: 18,
+      powSignal: expect.any(AbortSignal),
+      onPowComplete: expect.any(Function),
       additionalRelayUrls: [relay],
       specifiedRelayUrls: [relay]
     })

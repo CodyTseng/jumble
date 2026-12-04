@@ -140,7 +140,10 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
   const [draftPickerOpen, setDraftPickerOpen] = useState(false)
   const [loadedPubkey, setLoadedPubkey] = useState<string>()
   const [saveState, setSaveState] = useState<TSaveState>('saved')
-  const [publishing, setPublishing] = useState(false)
+  const [publishPhase, setPublishPhase] = useState<number | 'publishing'>()
+  const publishing = publishPhase !== undefined
+  const miningController = useRef<AbortController | undefined>(undefined)
+  const editorSession = useRef(0)
   const [publishSettingsOpen, setPublishSettingsOpen] = useState(false)
   const articleMentions = useArticleMentions(draft, setDraft, pubkey ?? undefined)
   const { mentions, loading: mentionsLoading } = articleMentions
@@ -155,19 +158,32 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
   const previewIdRef = useRef('0'.repeat(64))
   const handledEditEventRef = useRef<Event | undefined>(undefined)
   const pendingDraftRef = useRef<{ pubkey: string; draft: TLongFormDraft } | undefined>(undefined)
-  const publishedDraftRef = useRef<string | undefined>(undefined)
+  const publishedDraftRef = useRef<{ pubkey: string; identifier: string } | undefined>(undefined)
   pendingDraftRef.current = pubkey && loadedPubkey === pubkey ? { pubkey, draft } : undefined
   useLayoutEffect(
     () => () => {
       // Layout changes remount the editor. Flush before the replacement reads
       // storage, including input still inside the autosave debounce window.
       const pending = pendingDraftRef.current
-      if (!pending || pending.draft.identifier === publishedDraftRef.current) return
+      if (
+        !pending ||
+        (pending.pubkey === publishedDraftRef.current?.pubkey &&
+          pending.draft.identifier === publishedDraftRef.current.identifier)
+      )
+        return
       if (hasDraftContent(pending.draft)) longFormDraftService.save(pending.pubkey, pending.draft)
       else longFormDraftService.delete(pending.pubkey, pending.draft.identifier)
     },
     []
   )
+  useLayoutEffect(
+    () => () => {
+      editorSession.current++
+      miningController.current?.abort()
+    },
+    [active, pubkey, draft.identifier]
+  )
+
   const { enableSingleColumnLayout } = useUserPreferences()
   const showSecondScreenPreview = isLargeScreen && !enableSingleColumnLayout
   const { changeTab: changeEditorTab, prepareTabChange } = usePreviewTabPosition(
@@ -398,8 +414,17 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
     })
   }, [])
 
+  const closePublishSettings = () => {
+    if (miningController.current) {
+      miningController.current.abort()
+    } else if (publishing) {
+      return
+    }
+    setPublishSettingsOpen(false)
+  }
+
   const publishArticle = async () => {
-    if (!pubkey || publishing || mentionsLoading) return
+    if (!pubkey || !active || publishing || miningController.current || mentionsLoading) return
     if (isProtectedEvent && !draft.additionalRelayUrls?.length) return
     if (!draft.title.trim()) {
       toast.error(t('Please add a title'))
@@ -410,7 +435,11 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
       return
     }
 
-    setPublishing(true)
+    const session = editorSession.current
+    const minPow = draft.minPow ?? storage.getDefaultMinPow() ?? 0
+    const controller = minPow > 0 ? new AbortController() : undefined
+    miningController.current = controller
+    setPublishPhase(controller ? minPow : 'publishing')
     try {
       longFormDraftService.save(pubkey, draft)
       await publish(
@@ -429,25 +458,36 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
           protectedEvent: isProtectedEvent
         }),
         {
-          minPow: draft.minPow ?? storage.getDefaultMinPow() ?? 0,
+          minPow,
+          powSignal: controller?.signal,
+          onPowComplete: () => {
+            miningController.current = undefined
+            setPublishPhase('publishing')
+          },
           specifiedRelayUrls: isProtectedEvent ? draft.additionalRelayUrls : undefined,
           additionalRelayUrls: draft.additionalRelayUrls ?? []
         }
       )
-      publishedDraftRef.current = draft.identifier
+      publishedDraftRef.current = { pubkey, identifier: draft.identifier }
       longFormDraftService.delete(pubkey, draft.identifier)
+      setPublishSettingsOpen(false)
+      if (session !== editorSession.current) return
       const remainingDrafts = longFormDraftService.list(pubkey)
       setDrafts(remainingDrafts)
       setDraft(remainingDrafts[0] ?? createEmptyDraft())
-      setPublishSettingsOpen(false)
       toast.success(t('Article published'))
       if (isSecondaryEditor) pop()
     } catch (error) {
+      if (controller?.signal.aborted) {
+        setPublishSettingsOpen(false)
+        return
+      }
       formatError(error).forEach((message) => {
         toast.error(`${t('Failed to publish article')}: ${message}`, { duration: 10_000 })
       })
     } finally {
-      setPublishing(false)
+      miningController.current = undefined
+      setPublishPhase(undefined)
     }
   }
 
@@ -506,11 +546,11 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
           key={`${pubkey}:${draft.identifier}:${draft.sourceEventId ?? ''}`}
           draft={draft}
           setDraft={setDraft}
-          publishing={publishing}
+          publishPhase={publishPhase}
           editEvent={editEvent}
           articleMentions={articleMentions}
           open={publishSettingsOpen}
-          onOpenChange={setPublishSettingsOpen}
+          onClose={closePublishSettings}
           onPublish={publishArticle}
           mentionsLoading={mentionsLoading}
         />

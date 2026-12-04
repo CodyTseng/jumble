@@ -53,6 +53,11 @@ import { NostrConnectionSigner } from './nostrConnection.signer'
 import { NpubSigner } from './npub.signer'
 import { NsecSigner } from './nsec.signer'
 
+type TEventPublishOptions = TPublishOptions & {
+  powSignal?: AbortSignal
+  onPowComplete?: () => void
+}
+
 type TNostrContext = {
   isInitialized: boolean
   pubkey: string | null
@@ -96,7 +101,7 @@ type TNostrContext = {
   /**
    * Default publish the event to current relays, user's write relays and additional relays
    */
-  publish: (draftEvent: TDraftEvent, options?: TPublishOptions) => Promise<Event>
+  publish: (draftEvent: TDraftEvent, options?: TEventPublishOptions) => Promise<Event>
   attemptDelete: (targetEvent: Event) => Promise<void>
   signHttpAuth: (url: string, method: string) => Promise<string>
   signEvent: (draftEvent: TDraftEvent) => Promise<VerifiedEvent>
@@ -899,7 +904,7 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
 
   const publish = async (
     draftEvent: TDraftEvent,
-    { minPow = 0, ...options }: TPublishOptions = {}
+    { minPow = 0, powSignal, onPowComplete, ...options }: TEventPublishOptions = {}
   ) => {
     if (!account || !signer || account.signerType === 'npub') {
       throw new Error('You need to login first')
@@ -908,7 +913,10 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     const draft = JSON.parse(JSON.stringify(draftEvent)) as TDraftEvent
     let event: VerifiedEvent
     if (minPow > 0) {
-      const unsignedEvent = await minePow({ ...draft, pubkey: account.pubkey }, minPow)
+      const unsignedEvent = await minePow({ ...draft, pubkey: account.pubkey }, minPow, powSignal)
+      powSignal?.throwIfAborted()
+      if (!isSameAccount(currentAccount.current, account)) throw new Error(t('Cancelled'))
+      onPowComplete?.()
       event = await signEvent(unsignedEvent)
     } else {
       event = await signEvent(draft)

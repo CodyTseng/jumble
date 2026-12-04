@@ -23,17 +23,17 @@ import { useTranslation } from 'react-i18next'
 export default function PublishSettings({
   draft,
   setDraft,
-  publishing,
+  publishPhase,
   editEvent,
   articleMentions,
   open,
-  onOpenChange,
+  onClose,
   onPublish,
   mentionsLoading
 }: {
   draft: TLongFormDraft
   setDraft: Dispatch<SetStateAction<TLongFormDraft>>
-  publishing: boolean
+  publishPhase?: number | 'publishing'
   editEvent?: Event
   articleMentions: {
     potentialMentions: string[]
@@ -41,11 +41,13 @@ export default function PublishSettings({
     setMentions: (selected: string[]) => void
   }
   open: boolean
-  onOpenChange: (open: boolean) => void
+  onClose: () => void
   onPublish: () => void
   mentionsLoading: boolean
 }) {
   const { t } = useTranslation()
+  const publishing = publishPhase !== undefined
+  const canClose = publishPhase !== 'publishing'
   const protectedId = useId()
   const dismissedProtected = useRef(draft.isProtectedEvent === false)
   const addClientTag = draft.addClientTag ?? storage.getAddClientTag()
@@ -71,14 +73,24 @@ export default function PublishSettings({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
+        withoutClose={!canClose}
+        onInteractOutside={(event) => {
+          if (publishing) event.preventDefault()
+        }}
         className="max-h-[min(90dvh,42rem)] max-w-md"
         bodyClassName="gap-0 overflow-hidden p-0"
       >
         <DialogHeader className="border-b px-5 py-4 pe-14">
           <DialogTitle>{t('Post settings')}</DialogTitle>
-          <DialogDescription>{t('Review your post settings before publishing.')}</DialogDescription>
+          <DialogDescription role="status">
+            {typeof publishPhase === 'number'
+              ? t('Computing PoW (difficulty {{minPow}})...', { minPow: publishPhase })
+              : publishPhase === 'publishing'
+                ? t('Publishing...')
+                : t('Review your post settings before publishing.')}
+          </DialogDescription>
         </DialogHeader>
         <fieldset
           disabled={publishing}
@@ -150,7 +162,7 @@ export default function PublishSettings({
           </div>
         </fieldset>
         <DialogFooter className="border-t px-5 py-4">
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={publishing}>
+          <Button variant="outline" onClick={onClose} disabled={!canClose}>
             {t('Cancel')}
           </Button>
           <Button
@@ -162,7 +174,7 @@ export default function PublishSettings({
             }
           >
             {publishing && <Loader className="animate-spin" />}
-            {publishing ? t('Publishing...') : t('Publish')}
+            {t('Publish')}
           </Button>
         </DialogFooter>
       </DialogContent>
