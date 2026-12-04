@@ -43,7 +43,7 @@ it('subscribes to quotes and highlights on the seen-on relay', async () => {
     const { subRequests } = noteList.mock.lastCall![0] as {
       subRequests: TFeedSubRequest[]
     }
-    const urls = [...read, 'wss://seen.example/', 'wss://default.example/']
+    const urls = [...read, 'wss://seen.example/']
     expect(subRequests).toEqual([
       { urls, filter: expect.objectContaining({ '#q': [event.id] }) },
       { urls, filter: expect.objectContaining({ '#e': [event.id], kinds: [kinds.Highlights] }) }

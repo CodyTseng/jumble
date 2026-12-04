@@ -158,7 +158,7 @@ it('loads a reply from a seen-on relay even with a full author read list', async
   expect(
     mocks.subscribeTimeline.mock.calls[0][0].map(({ urls }: { urls: string[] }) => urls)
   ).toEqual([
-    [...read, seenOn, 'wss://default.example/'],
-    [...read, seenOn, 'wss://default.example/']
+    [...read, seenOn],
+    [...read, seenOn]
   ])
 })

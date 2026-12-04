@@ -2,9 +2,8 @@ import storage from '@/services/local-storage.service'
 import { TRelayInfo } from '@/types'
 import { isWebsocketUrl, normalizeUrl } from './url'
 
-const MAX_AUTHOR_READ_RELAYS = 5
+const MAX_INTERACTION_BASE_RELAYS = 5
 const MAX_ADDITIONAL_SEEN_RELAYS = 3
-const MAX_INTERACTION_RELAYS = MAX_AUTHOR_READ_RELAYS + MAX_ADDITIONAL_SEEN_RELAYS
 
 const RELAY_DISCONNECT_REASONS = new Set([
   'closed by caller',
@@ -35,9 +34,7 @@ export function mergeRelayUrls(
     typeof limitOrRelayGroup === 'number'
       ? remainingRelayGroups
       : [limitOrRelayGroup, ...remainingRelayGroups]
-  const merged = [
-    ...new Set(relayGroups.flat().filter(Boolean).map(normalizeUrl).filter(isWebsocketUrl))
-  ]
+  const merged = Array.from(new Set(relayGroups.flat()))
   return limit === undefined ? merged : merged.slice(0, limit)
 }
 
@@ -55,22 +52,27 @@ export function getInteractionRelayUrls({
   const defaults = getDefaultRelayUrls()
   if (isProtected) {
     // Keep the existing base relay selection and include every seen-on relay.
-    const baseRelays = [...new Set([...authorReadRelays, ...defaults])].slice(
-      0,
-      MAX_AUTHOR_READ_RELAYS
-    )
-    return mergeRelayUrls(baseRelays, seenOnRelays, rootRelayUrls)
+    const baseRelays = mergeRelayUrls(MAX_INTERACTION_BASE_RELAYS, authorReadRelays, defaults)
+    return normalizeInteractionRelayUrls([...baseRelays, ...seenOnRelays, ...rootRelayUrls])
   }
 
-  const authorRelays = mergeRelayUrls(MAX_AUTHOR_READ_RELAYS, authorReadRelays)
-  const seenRelays = mergeRelayUrls(seenOnRelays).filter((url) => !authorRelays.includes(url))
-  const relays = mergeRelayUrls(
-    MAX_INTERACTION_RELAYS,
-    authorRelays,
-    seenRelays.slice(0, MAX_ADDITIONAL_SEEN_RELAYS),
-    defaults
+  // Preserve the ordinary read targets. Expand only for relays that saw the event.
+  const baseRelays = normalizeInteractionRelayUrls([...authorReadRelays, ...defaults]).slice(
+    0,
+    MAX_INTERACTION_BASE_RELAYS
   )
-  return mergeRelayUrls(relays, rootRelayUrls)
+  const additionalSeenRelays = normalizeInteractionRelayUrls(seenOnRelays)
+    .filter((url) => !baseRelays.includes(url))
+    .slice(0, MAX_ADDITIONAL_SEEN_RELAYS)
+  return mergeRelayUrls(
+    baseRelays,
+    additionalSeenRelays,
+    normalizeInteractionRelayUrls(rootRelayUrls)
+  )
+}
+
+function normalizeInteractionRelayUrls(urls: string[]) {
+  return mergeRelayUrls(urls.filter(Boolean).map(normalizeUrl).filter(isWebsocketUrl))
 }
 
 export function checkAlgoRelay(relayInfo: TRelayInfo | undefined) {

@@ -6,7 +6,7 @@ import {
   isProtectedEvent,
   isReplaceableEvent
 } from '@/lib/event'
-import { getDefaultRelayUrls, getInteractionRelayUrls, mergeRelayUrls } from '@/lib/relay'
+import { getDefaultRelayUrls, getInteractionRelayUrls } from '@/lib/relay'
 import { useUserTrust } from '@/providers/UserTrustProvider'
 import client from '@/services/client.service'
 import { TFeedSubRequest } from '@/types'
@@ -65,7 +65,7 @@ export default function QuoteList({
           })
         }
       } else {
-        relayUrls = mergeRelayUrls(5, getDefaultRelayUrls())
+        relayUrls = getDefaultRelayUrls().slice(0, 5)
       }
       if (externalContent) {
         filters.push({
