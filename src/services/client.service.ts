@@ -13,7 +13,7 @@ import { formatPubkey, isValidPubkey, pubkeyToNpub, userIdToPubkey } from '@/lib
 import { filterOutBigRelays, getDefaultRelayUrls, getSearchRelayUrls } from '@/lib/relay'
 import { SmartPool } from '@/lib/smart-pool'
 import { getPubkeysFromPTags, getServersFromServerTags, tagNameEquals } from '@/lib/tag'
-import { mergeTimelines } from '@/lib/timeline'
+import { keepPageBoundary, mergeTimelines } from '@/lib/timeline'
 import { subscribeRelays } from '@/lib/relay-subscription'
 import { isLocalNetworkUrl, isWebsocketUrl, normalizeUrl } from '@/lib/url'
 import { isSafari } from '@/lib/utils'
@@ -425,8 +425,8 @@ class ClientService extends EventTarget {
     return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
   }
 
-  async getEventsFromIndexed(filter: Filter) {
-    const items = await indexedDb.getEvents(filter)
+  async getEventsFromIndexed(filter: Filter | Filter[], limit?: number) {
+    const items = await indexedDb.getEvents(filter, limit)
     const storedEvents: NEvent[] = []
     items.forEach((item) => {
       storedEvents.push(item.event)
@@ -450,11 +450,13 @@ class ClientService extends EventTarget {
     {
       startLogin,
       needSort = true,
-      needSaveToDb = false
+      needSaveToDb = false,
+      keepBoundaryTimestamp = false
     }: {
       startLogin?: () => void
       needSort?: boolean
       needSaveToDb?: boolean
+      keepBoundaryTimestamp?: boolean
     } = {}
   ) {
     const newEventIdSet = new Set<string>()
@@ -476,7 +478,9 @@ class ClientService extends EventTarget {
 
               timelines[i] = _events
               if (eosedCount >= threshold) {
-                const events = mergeTimelines(timelines, filter.limit)
+                const events = keepBoundaryTimestamp
+                  ? keepPageBoundary(mergeTimelines(timelines), filter.limit)
+                  : mergeTimelines(timelines, filter.limit)
                 onEvents(events, eosedCount >= requestCount)
               }
             },
@@ -510,7 +514,12 @@ class ClientService extends EventTarget {
     }
   }
 
-  async loadMoreTimeline(key: string, until: number, limit: number) {
+  async loadMoreTimeline(
+    key: string,
+    until: number,
+    limit: number,
+    { keepBoundaryTimestamp = false } = {}
+  ) {
     const timeline = this.timelines.get(key)
     if (!timeline) return []
 
@@ -530,7 +539,8 @@ class ClientService extends EventTarget {
         events.push(evt)
       })
     })
-    return events.sort((a, b) => compareEvents(b, a)).slice(0, limit)
+    events.sort((a, b) => compareEvents(b, a))
+    return keepBoundaryTimestamp ? keepPageBoundary(events, limit) : events.slice(0, limit)
   }
 
   subscribe(

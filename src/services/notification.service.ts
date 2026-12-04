@@ -116,7 +116,9 @@ class NotificationService {
 
   async loadMore(limit = SUBSCRIPTION_LIMIT): Promise<boolean> {
     if (!this.timelineKey || this.until === undefined) return false
-    const newEvents = await client.loadMoreTimeline(this.timelineKey, this.until, limit)
+    const newEvents = await client.loadMoreTimeline(this.timelineKey, this.until, limit, {
+      keepBoundaryTimestamp: true
+    })
     if (newEvents.length === 0) {
       this.until = undefined
       this.emitDataChanged()
@@ -148,13 +150,10 @@ class NotificationService {
     ]
 
     try {
-      const timelines = await Promise.all(
-        filters.map((filter) => client.getEventsFromIndexed(filter))
-      )
-      const cachedById = new Map(timelines.flat().map((event) => [event.id, event]))
+      const cached = await client.getEventsFromIndexed(filters, SUBSCRIPTION_LIMIT)
       const stored = sortEventsDesc(
-        [...cachedById.values()].filter((event) => getEventAuthorPubkey(event) !== pubkey)
-      ).slice(0, SUBSCRIPTION_LIMIT)
+        cached.filter((event) => getEventAuthorPubkey(event) !== pubkey)
+      )
       if (this.currentPubkey === pubkey && stored.length > 0) {
         this.events = stored
         this.emitDataChanged()
@@ -179,10 +178,9 @@ class NotificationService {
         onEvents: (events, eosed) => {
           if (this.currentPubkey !== pubkey) return
           if (eosed) {
-            const page = events.slice(0, SUBSCRIPTION_LIMIT)
-            const filteredEvents = page.filter((evt) => getEventAuthorPubkey(evt) !== pubkey)
+            const filteredEvents = events.filter((evt) => getEventAuthorPubkey(evt) !== pubkey)
             this.events = this.mergeWithStored(filteredEvents)
-            this.until = page.length > 0 ? page[page.length - 1].created_at - 1 : undefined
+            this.until = events.length > 0 ? events[events.length - 1].created_at - 1 : undefined
             this.initialLoading = false
             threadService.addRepliesToThread(filteredEvents)
             stuffStatsService.updateStuffStatsByEvents(filteredEvents)
@@ -198,7 +196,7 @@ class NotificationService {
           stuffStatsService.updateStuffStatsByEvents([event])
         }
       },
-      { needSaveToDb: true }
+      { needSaveToDb: true, keepBoundaryTimestamp: true }
     )
 
     if (this.currentPubkey !== pubkey) {
