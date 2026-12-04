@@ -14,7 +14,7 @@ import storage from '@/services/local-storage.service'
 import systemNotification from '@/services/system-notification'
 import { TNotificationFilter } from '@/types'
 import { TFunction } from 'i18next'
-import { NostrEvent } from 'nostr-tools'
+import { matchFilter, NostrEvent } from 'nostr-tools'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNostr } from './NostrProvider'
@@ -208,7 +208,10 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       }
     })
     const unsubscribe = notificationService.onNewEvent((event) => {
-      if (canNotify()) void processor.process(event).catch(() => undefined)
+      // System alerts are only for events addressed to this account via a lowercase p tag.
+      if (canNotify() && matchFilter({ '#p': [pubkey] }, event)) {
+        void processor.process(event).catch(() => undefined)
+      }
     })
     return () => {
       cancelled = true
