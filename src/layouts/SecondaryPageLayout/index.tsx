@@ -113,7 +113,7 @@ const SecondaryPageLayout = forwardRef(
               ref={scrollAreaRef}
             >
               {content}
-              <div className={windowScroll ? 'hidden' : 'h-4'} />
+              <div className="h-4" />
             </ScrollArea>
           )}
           {displayScrollToTopButton && (
