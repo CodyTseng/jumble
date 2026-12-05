@@ -1,4 +1,4 @@
-import Uploader from '@/components/PostEditor/Uploader'
+import Uploader, { type UploaderHandle } from '@/components/PostEditor/Uploader'
 import ProfileBanner from '@/components/ProfileBanner'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -9,11 +9,11 @@ import SecondaryPageLayout from '@/layouts/SecondaryPageLayout'
 import { createProfileDraftEvent } from '@/lib/draft-event'
 import { formatError } from '@/lib/error'
 import { generateImageByPubkey } from '@/lib/pubkey'
-import { isEmail } from '@/lib/utils'
+import { cn, isEmail } from '@/lib/utils'
 import { useSecondaryPage } from '@/PageManager'
 import { useNostr } from '@/providers/NostrProvider'
 import { ImageUp, Loader } from 'lucide-react'
-import { forwardRef, useEffect, useMemo, useState } from 'react'
+import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -40,6 +40,10 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
   const [saving, setSaving] = useState(false)
   const [uploadingBanner, setUploadingBanner] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
+  const bannerUploader = useRef<UploaderHandle>(null)
+  const avatarUploader = useRef<UploaderHandle>(null)
+  const bannerUploadLabel = `${t('Upload')} · ${t('Banner URL')}`
+  const avatarUploadLabel = `${t('Upload')} · ${t('Avatar URL')}`
   const defaultImage = useMemo(
     () => (account ? generateImageByPubkey(account.pubkey) : undefined),
     [account]
@@ -160,16 +164,18 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
       <div className="relative mb-2">
         <ProfileBanner banner={banner} pubkey={account.pubkey} />
         <Uploader
+          ref={bannerUploader}
           onUploadSuccess={onBannerUploadSuccess}
           onUploadStart={() => setUploadingBanner(true)}
           onUploadEnd={() => setUploadingBanner(false)}
-          className="absolute inset-0 z-10 flex items-start justify-end p-2"
+          className="absolute inset-0 z-10 flex items-end justify-end p-2"
           accept={PROFILE_IMAGE_ACCEPT}
           multiple={false}
         >
           {(openFilePicker) => (
             <ImageUploadButton
-              label={`${t('Upload')} · ${t('Banner URL')}`}
+              label={bannerUploadLabel}
+              overImage
               uploading={uploadingBanner}
               disabled={saving}
               onClick={openFilePicker}
@@ -184,6 +190,7 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
             </AvatarFallback>
           </Avatar>
           <Uploader
+            ref={avatarUploader}
             onUploadSuccess={onAvatarUploadSuccess}
             onUploadStart={() => setUploadingAvatar(true)}
             onUploadEnd={() => setUploadingAvatar(false)}
@@ -200,7 +207,8 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
           >
             {(openFilePicker) => (
               <ImageUploadButton
-                label={`${t('Upload')} · ${t('Avatar URL')}`}
+                label={avatarUploadLabel}
+                overImage
                 uploading={uploadingAvatar}
                 disabled={saving}
                 onClick={openFilePicker}
@@ -297,27 +305,43 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
         </Item>
         <Item>
           <Label htmlFor="profile-avatar-url-input">{t('Avatar URL')}</Label>
-          <Input
-            id="profile-avatar-url-input"
-            value={avatar}
-            placeholder="https://..."
-            onChange={(e) => {
-              setAvatar(e.target.value)
-              setHasChanged(true)
-            }}
-          />
+          <div className="flex items-center gap-2">
+            <Input
+              id="profile-avatar-url-input"
+              value={avatar}
+              placeholder="https://..."
+              onChange={(e) => {
+                setAvatar(e.target.value)
+                setHasChanged(true)
+              }}
+            />
+            <ImageUploadButton
+              label={avatarUploadLabel}
+              uploading={uploadingAvatar}
+              disabled={saving}
+              onClick={() => avatarUploader.current?.openFilePicker()}
+            />
+          </div>
         </Item>
         <Item>
           <Label htmlFor="profile-banner-url-input">{t('Banner URL')}</Label>
-          <Input
-            id="profile-banner-url-input"
-            value={banner}
-            placeholder="https://..."
-            onChange={(e) => {
-              setBanner(e.target.value)
-              setHasChanged(true)
-            }}
-          />
+          <div className="flex items-center gap-2">
+            <Input
+              id="profile-banner-url-input"
+              value={banner}
+              placeholder="https://..."
+              onChange={(e) => {
+                setBanner(e.target.value)
+                setHasChanged(true)
+              }}
+            />
+            <ImageUploadButton
+              label={bannerUploadLabel}
+              uploading={uploadingBanner}
+              disabled={saving}
+              onClick={() => bannerUploader.current?.openFilePicker()}
+            />
+          </div>
         </Item>
       </div>
     </SecondaryPageLayout>
@@ -330,24 +354,31 @@ function Item({ children }: { children: React.ReactNode }) {
   return <div className="grid gap-2">{children}</div>
 }
 
+// The preview button's hit area spans the image while its focus ring stays on the badge.
 function ImageUploadButton({
   label,
   uploading,
+  overImage = false,
   disabled,
   onClick
 }: {
   label: string
   uploading: boolean
+  overImage?: boolean
   disabled: boolean
   onClick: () => void
 }) {
   return (
-    // Stretch the button's hit area over its image while keeping the focus ring on the badge.
     <Button
       type="button"
       variant="outline"
       size="icon"
-      className="hover:bg-background hover:border-foreground size-11 rounded-full shadow-sm after:absolute after:inset-0 after:content-[''] aria-disabled:cursor-default [&_svg]:size-5"
+      className={cn(
+        'aria-disabled:cursor-default [&_svg]:size-5',
+        overImage
+          ? "hover:bg-background hover:border-foreground size-11 rounded-full shadow-sm after:absolute after:inset-0 after:content-['']"
+          : 'size-10'
+      )}
       aria-label={label}
       title={label}
       aria-busy={uploading}

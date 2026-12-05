@@ -1,9 +1,12 @@
 import { showUploadErrorToast } from '@/lib/upload-error-toast'
 import mediaUpload from '@/services/media-upload.service'
-import { useRef } from 'react'
+import { useImperativeHandle, useRef } from 'react'
+
+export type UploaderHandle = { openFilePicker: () => void }
 
 export default function Uploader({
   children,
+  ref,
   onUploadSuccess,
   onUploadStart,
   onUploadEnd,
@@ -14,6 +17,7 @@ export default function Uploader({
   validateFile
 }: {
   children: React.ReactNode | ((openFilePicker: () => void) => React.ReactNode)
+  ref?: React.Ref<UploaderHandle>
   onUploadSuccess: ({ url, tags }: { url: string; tags: string[][] }, file: File) => void
   onUploadStart?: (file: File, cancel: () => void) => void
   onUploadEnd?: (file: File) => void
@@ -71,6 +75,8 @@ export default function Uploader({
       fileInputRef.current.click()
     }
   }
+
+  useImperativeHandle(ref, () => ({ openFilePicker: handleUploadClick }))
 
   return (
     <div className={className}>
