@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => {
     eligible: vi.fn(async (_event: Event) => true),
     direct: vi.fn<(_event: Event) => Promise<boolean | undefined>>(),
     events: [] as Event[],
+    minTrustScore: 0,
+    isUserTrusted: vi.fn((_pubkey: string) => false),
+    fetchUserPercentile: vi.fn<(_pubkey: string) => Promise<number | null>>(),
     dataListeners,
     restart: vi.fn(() => {
       loadingListeners.forEach((listener) => listener(true))
@@ -35,6 +38,15 @@ vi.mock('@/providers/DeepBrowsingProvider', () => ({ useDeepBrowsing: () => ({})
 vi.mock('@/providers/NostrProvider', () => ({ useNostr: () => ({ pubkey: 'account' }) }))
 vi.mock('@/providers/NotificationProvider', () => ({
   useNotification: () => ({ getNotificationsSeenAt: () => 0 })
+}))
+vi.mock('@/providers/UserTrustProvider', () => ({
+  useUserTrust: () => ({
+    getMinTrustScore: () => mocks.minTrustScore,
+    isUserTrusted: mocks.isUserTrusted
+  })
+}))
+vi.mock('@/services/fayan.service', () => ({
+  default: { fetchUserPercentile: mocks.fetchUserPercentile }
 }))
 vi.mock('@/providers/UserPreferencesProvider', () => ({
   useUserPreferences: () => ({
@@ -88,7 +100,10 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   container = document.createElement('div')
   root = createRoot(container)
-  for (const mock of [mocks.eligible, mocks.direct, mocks.restart]) mock.mockClear()
+  for (const mock of [mocks.eligible, mocks.direct, mocks.restart, mocks.fetchUserPercentile]) {
+    mock.mockClear()
+  }
+  mocks.minTrustScore = 0
   const event = { kind: 1, pubkey: 'someone', sig: '', tags: [], content: '', created_at: 2 }
   mocks.events = [
     { ...event, id: 'slow', created_at: 2 },
@@ -187,4 +202,73 @@ it('keeps confirmed rows beyond the first batch when a new notification is still
 
   await act(async () => resolveSlow(true))
   expect(visibleIds()).toEqual([incoming.id, ...existingIds])
+})
+
+it('changes the trust score gate without restarting the list or rechecking notification targets', async () => {
+  mocks.events = mocks.events.map((event) => ({ ...event, pubkey: event.id }))
+  mocks.direct.mockResolvedValue(true)
+  let resolveScore!: (score: number) => void
+  const pendingScore = new Promise<number>((resolve) => {
+    resolveScore = resolve
+  })
+  mocks.fetchUserPercentile.mockImplementation((author) =>
+    author === 'slow' ? pendingScore : Promise.resolve(90)
+  )
+
+  await render(true)
+  expect(visibleIds()).toEqual(['slow', 'quick'])
+  expect(mocks.fetchUserPercentile).not.toHaveBeenCalled()
+
+  mocks.minTrustScore = 80
+  await render(true)
+  expect(visibleIds()).toEqual(['slow', 'quick'])
+  expect(mocks.fetchUserPercentile).toHaveBeenCalledTimes(2)
+  await act(async () => resolveScore(65))
+  expect(visibleIds()).toEqual(['quick'])
+
+  mocks.minTrustScore = 60
+  await render(true)
+  expect(visibleIds()).toEqual(['slow', 'quick'])
+  mocks.minTrustScore = 85
+  await render(true)
+  expect(visibleIds()).toEqual(['quick'])
+  expect(mocks.fetchUserPercentile).toHaveBeenCalledTimes(2)
+  expect(mocks.eligible).toHaveBeenCalledTimes(2)
+  expect(mocks.direct).toHaveBeenCalledTimes(2)
+  expect(mocks.restart).not.toHaveBeenCalled()
+})
+
+it('applies a completed group of scores without waiting for another group', async () => {
+  const example = mocks.events[0]
+  const authors = Array.from({ length: 50 }, (_, index) => ({
+    ...example,
+    pubkey: `author-${index}`,
+    id: `row-${index}`,
+    created_at: 51 - index
+  }))
+  const slow = { ...example, pubkey: 'slow', id: 'slow', created_at: 1 }
+  let resolveSlow!: (score: number) => void
+  const pending = new Promise<number>((resolve) => (resolveSlow = resolve))
+  mocks.events = [...authors, slow]
+  mocks.direct.mockResolvedValue(true)
+  mocks.fetchUserPercentile.mockImplementation((author) =>
+    author === slow.pubkey ? pending : Promise.resolve(10)
+  )
+  await render(true)
+  expect(visibleIds()).toHaveLength(51)
+
+  mocks.minTrustScore = 80
+  await render(true)
+  expect(visibleIds()).toEqual([slow.id])
+
+  mocks.minTrustScore = 5
+  await render(true)
+  expect(visibleIds()).toHaveLength(51)
+  expect(mocks.fetchUserPercentile).toHaveBeenCalledTimes(51)
+  expect(mocks.eligible).toHaveBeenCalledTimes(51)
+  expect(mocks.direct).toHaveBeenCalledTimes(51)
+  expect(mocks.restart).not.toHaveBeenCalled()
+
+  await act(async () => resolveSlow(0))
+  expect(visibleIds()).toEqual(authors.map(({ id }) => id))
 })

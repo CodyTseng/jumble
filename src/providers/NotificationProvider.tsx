@@ -1,3 +1,4 @@
+import { SPECIAL_TRUST_SCORE_FILTER_ID } from '@/constants'
 import { NotificationProcessor } from '@/lib/notification-processor'
 import { useNativeRelayNotifications } from '@/hooks/useNativeRelayNotifications'
 import { isAndroid } from '@/lib/platform'
@@ -20,6 +21,7 @@ import { useTranslation } from 'react-i18next'
 import { useNostr } from './NostrProvider'
 import { NotificationUserPreferenceContext } from './NotificationUserPreferenceProvider'
 import { useUserPreferences } from './UserPreferencesProvider'
+import { useUserTrust } from './UserTrustProvider'
 
 type TNotificationContext = {
   hasNewNotification: boolean
@@ -80,7 +82,11 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     () => ({ hideIndirect, updateHideIndirect }),
     [hideIndirect, updateHideIndirect]
   )
-  const filterFn = useNotificationFilter(hideIndirect)
+  const { getMinTrustScore } = useUserTrust()
+  const filterFn = useNotificationFilter({
+    hideIndirect,
+    minTrustScore: getMinTrustScore(SPECIAL_TRUST_SCORE_FILTER_ID.NOTIFICATIONS)
+  })
   const unreadNotificationFilter = useMemo(() => {
     const firstVisibleTab = notificationTabs.find((tab) => !tab.hidden)
     return new Set(firstVisibleTab?.filters ?? [])

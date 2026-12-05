@@ -2,7 +2,9 @@ import { SPECIAL_TRUST_SCORE_FILTER_ID } from '@/constants'
 import { useInfiniteScroll } from '@/hooks'
 import { useIsDirectNotification, useNotificationFilter } from '@/hooks/useNotificationFilter'
 import { prefersTouchInteraction } from '@/lib/device'
+import { getEventAuthorPubkey } from '@/lib/event-core'
 import { getNotificationFilterType } from '@/lib/notification'
+import { meetsTrustScoreThreshold } from '@/lib/trust-score'
 import { cn } from '@/lib/utils'
 import { usePrimaryPage } from '@/PageManager'
 import { useDeepBrowsing } from '@/providers/DeepBrowsingProvider'
@@ -10,6 +12,8 @@ import { useNostr } from '@/providers/NostrProvider'
 import { useNotification } from '@/providers/NotificationProvider'
 import { useNotificationUserPreference } from '@/providers/NotificationUserPreferenceProvider'
 import { useUserPreferences } from '@/providers/UserPreferencesProvider'
+import { useUserTrust } from '@/providers/UserTrustProvider'
+import fayan from '@/services/fayan.service'
 import notificationService from '@/services/notification.service'
 import dayjs from 'dayjs'
 import { NostrEvent } from 'nostr-tools'
@@ -34,7 +38,9 @@ export default function NotificationList() {
   const { getNotificationsSeenAt } = useNotification()
   const { notificationTabs } = useUserPreferences()
   const { hideIndirect } = useNotificationUserPreference()
-  const filterFn = useNotificationFilter(false)
+  const { getMinTrustScore, isUserTrusted } = useUserTrust()
+  const minTrustScore = getMinTrustScore(SPECIAL_TRUST_SCORE_FILTER_ID.NOTIFICATIONS)
+  const filterFn = useNotificationFilter({ hideIndirect: false, minTrustScore: 0 })
   const checkDirect = useIsDirectNotification()
   const visibleTabs = useMemo(
     () => notificationTabs.filter((tab) => !tab.hidden),
@@ -44,6 +50,9 @@ export default function NotificationList() {
   const [customizeOpen, setCustomizeOpen] = useState(false)
   const [lastReadTime, setLastReadTime] = useState(0)
   const [filteredEvents, setFilteredEvents] = useState<{ event: NostrEvent; direct: boolean }[]>([])
+  const [authorScores, setAuthorScores] = useState(() => new Map<string, number | null>())
+  const scoreRequests = useRef(new Map<string, Promise<number | null>>())
+  const previouslyShown = useRef<{ pubkey: typeof pubkey; ids: Set<string> } | null>(null)
   const [filtering, setFiltering] = useState(false)
   const [initialLoading, setInitialLoading] = useState(notificationService.getInitialLoading())
   const prefersTouch = useMemo(() => prefersTouchInteraction(), [])
@@ -181,14 +190,67 @@ export default function NotificationList() {
     return notificationService.loadMore(LOAD_MORE_LIMIT)
   }, [])
 
+  const trustFilterEnabled = minTrustScore > 0
+  useEffect(() => {
+    if (!trustFilterEnabled) return
+    const authors = new Set(filteredEvents.map(({ event }) => getEventAuthorPubkey(event)))
+    const requests = scoreRequests.current
+    let cancelled = false
+    for (const author of authors) {
+      if (authorScores.has(author)) {
+        requests.delete(author)
+        continue
+      }
+      if (isUserTrusted(author)) continue
+
+      let request = requests.get(author)
+      if (!request) {
+        request = fayan.fetchUserPercentile(author).catch(() => null)
+        requests.set(author, request)
+      }
+      // A slow score request should only delay filtering that author's rows.
+      void request.then((score) => {
+        if (!cancelled) setAuthorScores((previous) => new Map(previous).set(author, score))
+      })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [trustFilterEnabled, filteredEvents, authorScores, isUserTrusted])
+
   const notifications = useMemo(() => {
     const enabledFilters = new Set(selectedTab.filters)
     return filteredEvents.flatMap(({ event, direct }) => {
       if (hideIndirect && !direct) return []
+      if (minTrustScore > 0) {
+        const author = getEventAuthorPubkey(event)
+        if (!isUserTrusted(author)) {
+          const score = authorScores.get(author)
+          // Keep rows already on screen while fetching a score for the first time.
+          const passesTrust =
+            score === undefined
+              ? previouslyShown.current?.pubkey === pubkey &&
+                previouslyShown.current.ids.has(event.id)
+              : meetsTrustScoreThreshold(score, minTrustScore)
+          if (!passesTrust) return []
+        }
+      }
       const filter = getNotificationFilterType(event, pubkey)
       return filter !== null && enabledFilters.has(filter) ? [event] : []
     })
-  }, [filteredEvents, hideIndirect, selectedTab, pubkey])
+  }, [
+    filteredEvents,
+    hideIndirect,
+    selectedTab,
+    pubkey,
+    minTrustScore,
+    authorScores,
+    isUserTrusted
+  ])
+
+  useEffect(() => {
+    previouslyShown.current = { pubkey, ids: new Set(notifications.map((event) => event.id)) }
+  }, [notifications, pubkey])
 
   const { visibleItems, shouldShowLoadingIndicator, bottomRef, setShowCount } = useInfiniteScroll({
     items: notifications,

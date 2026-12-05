@@ -1,4 +1,3 @@
-import { SPECIAL_TRUST_SCORE_FILTER_ID } from '@/constants'
 import { isDirectNotification, notificationFilter } from '@/lib/notification'
 import { useContentPolicy } from '@/providers/ContentPolicyProvider'
 import { useMuteList } from '@/providers/MuteListProvider'
@@ -25,13 +24,18 @@ export function useIsDirectNotification() {
   )
 }
 
-export function useNotificationFilter(hideIndirect: boolean) {
+export function useNotificationFilter({
+  hideIndirect,
+  minTrustScore
+}: {
+  hideIndirect: boolean
+  minTrustScore: number
+}) {
   const { pubkey } = useNostr()
   const { mutePubkeySet } = useMuteList()
   const { mutedNoteKeys } = useMutedNoteNotifications()
-  const { getMinTrustScore, meetsMinTrustScore } = useUserTrust()
+  const { meetsMinTrustScore } = useUserTrust()
   const { hideContentMentioningMutedUsers } = useContentPolicy()
-  const trustScoreThreshold = getMinTrustScore(SPECIAL_TRUST_SCORE_FILTER_ID.NOTIFICATIONS)
 
   return useCallback(
     (event: NostrEvent) =>
@@ -44,8 +48,8 @@ export function useNotificationFilter(hideIndirect: boolean) {
         hideContentMentioningMutedUsers,
         validateZapReceipt: (receipt) => lightning.validateZapReceipt(receipt),
         meetsMinTrustScore: async (target: string) => {
-          if (trustScoreThreshold === 0) return true
-          return meetsMinTrustScore(target, trustScoreThreshold)
+          if (minTrustScore === 0) return true
+          return meetsMinTrustScore(target, minTrustScore)
         }
       }),
     [
@@ -54,7 +58,7 @@ export function useNotificationFilter(hideIndirect: boolean) {
       mutedNoteKeys,
       hideIndirect,
       hideContentMentioningMutedUsers,
-      trustScoreThreshold,
+      minTrustScore,
       meetsMinTrustScore
     ]
   )

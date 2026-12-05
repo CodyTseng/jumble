@@ -19,6 +19,10 @@ export async function fetchTrustPercentiles(
   }
 }
 
+export function meetsTrustScoreThreshold(score: number | null, minScore: number): boolean {
+  return score === null || score >= minScore
+}
+
 export async function meetsTrustScore(
   pubkey: string,
   owner: string | null,
@@ -28,5 +32,5 @@ export async function meetsTrustScore(
 ): Promise<boolean> {
   if (minScore === 0 || pubkey === owner || trusted.has(pubkey)) return true
   const score = await loadScore(pubkey)
-  return score === null || score >= minScore
+  return meetsTrustScoreThreshold(score, minScore)
 }
