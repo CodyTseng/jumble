@@ -30,18 +30,27 @@ async function* discoverUrls(
   allowInsecure: boolean
 ) {
   const path = `/${hash}.${extension}`
-  let triedCache = false
-  for (const url of urlsFromServers(servers, path, allowInsecure)) {
-    if (!triedCache && pubkey) {
-      triedCache = true
-      const cached = blossomCache.rewriteUrl(url, pubkey)
-      if (cached && (allowInsecure || !isInsecureUrl(cached))) yield cached
-    }
-    yield url
-  }
+  yield* urlsFromServers(servers, path, allowInsecure)
   for (const author of new Set(pubkey ? [...authors, pubkey] : authors)) {
     const serverList = await client.fetchBlossomServerList(author).catch(() => [])
     yield* urlsFromServers(serverList, path, allowInsecure)
+  }
+}
+
+async function* discoverWithCache(
+  metadata: BlossomMetadata,
+  pubkey: string | undefined,
+  allowInsecure: boolean
+) {
+  let first = true
+  const cacheAuthor = pubkey ?? metadata.authors[0]
+  for await (const url of discoverUrls(metadata, pubkey, allowInsecure)) {
+    if (first && cacheAuthor) {
+      const cached = blossomCache.rewriteUrl(url, cacheAuthor)
+      if (cached && (allowInsecure || !isInsecureUrl(cached))) yield cached
+    }
+    first = false
+    yield url
   }
 }
 
@@ -95,7 +104,7 @@ class BlossomService {
       const metadata = this.getUriMetadata(uri)
       if (!metadata) return null
       selection = {
-        candidates: discoverUrls(metadata, pubkey, allowInsecure),
+        candidates: discoverWithCache(metadata, pubkey, allowInsecure),
         nextBySource: new Map(),
         tried: new Set()
       }

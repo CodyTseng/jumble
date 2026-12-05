@@ -78,3 +78,14 @@ it('uses the configured Blossom cache before falling back to the original HTTP U
     original
   )
 })
+
+it('checks the configured cache for an author-only URI before contacting the author server', async () => {
+  const uri = `blossom:${hash}.mp4?as=${uploader}&sz=123`
+  const original = `https://uploader.example.org${path}`
+  const cached = `https://cache.example.org${path}?xs=https%3A%2F%2Fuploader.example.org`
+  vi.mocked(client.fetchBlossomServerList).mockResolvedValue(['https://uploader.example.org'])
+  vi.mocked(blossomCache.rewriteUrl).mockReturnValue(cached)
+  expect(await blossomService.getValidUrl(uri)).toBe(cached)
+  expect(blossomCache.rewriteUrl).toHaveBeenCalledWith(original, uploader)
+  expect(await blossomService.tryNextUrl(uri, { failedUrl: cached })).toBe(original)
+})
