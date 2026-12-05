@@ -1,6 +1,6 @@
 import { ExtendedKind, SUPPORTED_KINDS } from '@/constants'
 import { TNotificationFilter } from '@/types'
-import { kinds, NostrEvent } from 'nostr-tools'
+import { kinds, type Filter, type NostrEvent } from 'nostr-tools'
 import {
   getEmbeddedPubkeys,
   getEventAuthorPubkey,
@@ -22,6 +22,22 @@ export const NOTIFICATION_KINDS = [
   ExtendedKind.VOICE_COMMENT,
   ExtendedKind.POLL
 ]
+
+export function getNotificationSubscriptionFilters(pubkey: string, includeRootReplies = true) {
+  const filters: Filter[] = [{ '#p': [pubkey], kinds: NOTIFICATION_KINDS }]
+  if (includeRootReplies) {
+    filters.push({ '#P': [pubkey], kinds: [ExtendedKind.COMMENT] })
+  }
+  return filters
+}
+
+export function isIndirectCommentNotification(event: NostrEvent, pubkey: string): boolean {
+  return (
+    event.kind === ExtendedKind.COMMENT &&
+    event.tags.findLast(tagNameEquals('p'))?.[1] !== pubkey &&
+    !getEmbeddedPubkeys(event).includes(pubkey)
+  )
+}
 
 export function getNotificationFilterType(
   event: NostrEvent,
@@ -66,6 +82,7 @@ export async function notificationFilter(
     pubkey,
     mutePubkeySet,
     mutedNoteKeys,
+    hideIndirect,
     hideContentMentioningMutedUsers,
     meetsMinTrustScore,
     validateZapReceipt
@@ -73,12 +90,14 @@ export async function notificationFilter(
     pubkey?: string | null
     mutePubkeySet: Set<string>
     mutedNoteKeys?: ReadonlySet<string>
+    hideIndirect?: boolean
     hideContentMentioningMutedUsers?: boolean
     meetsMinTrustScore: (pubkey: string) => Promise<boolean>
     validateZapReceipt: (event: NostrEvent) => Promise<boolean>
   }
 ): Promise<boolean> {
   if (mutedNoteKeys && isForMutedNote(event, mutedNoteKeys)) return false
+  if (hideIndirect && pubkey && isIndirectCommentNotification(event, pubkey)) return false
 
   // Zap receipts must be validated before trusting their embedded sender data.
   // Keeping this in the shared filter makes the list, unread badge/count and

@@ -450,13 +450,11 @@ class ClientService extends EventTarget {
     {
       startLogin,
       needSort = true,
-      needSaveToDb = false,
-      keepBoundaryTimestamp = false
+      needSaveToDb = false
     }: {
       startLogin?: () => void
       needSort?: boolean
       needSaveToDb?: boolean
-      keepBoundaryTimestamp?: boolean
     } = {}
   ) {
     const newEventIdSet = new Set<string>()
@@ -478,7 +476,7 @@ class ClientService extends EventTarget {
 
               timelines[i] = _events
               if (eosedCount >= threshold) {
-                const events = keepBoundaryTimestamp
+                const events = needSort
                   ? keepPageBoundary(mergeTimelines(timelines), filter.limit)
                   : mergeTimelines(timelines, filter.limit)
                 onEvents(events, eosedCount >= requestCount)
@@ -514,20 +512,15 @@ class ClientService extends EventTarget {
     }
   }
 
-  async loadMoreTimeline(
-    key: string,
-    until: number,
-    limit: number,
-    { keepBoundaryTimestamp = false } = {}
-  ) {
+  async loadMoreTimeline(key: string, until: number, limit: number) {
     const timeline = this.timelines.get(key)
     if (!timeline) return []
 
     if (!Array.isArray(timeline)) {
-      return this._loadMoreTimeline(key, until, limit, keepBoundaryTimestamp)
+      return this._loadMoreTimeline(key, until, limit)
     }
     const timelines = await Promise.all(
-      timeline.map((key) => this._loadMoreTimeline(key, until, limit, keepBoundaryTimestamp))
+      timeline.map((key) => this._loadMoreTimeline(key, until, limit))
     )
 
     const eventIdSet = new Set<string>()
@@ -540,7 +533,7 @@ class ClientService extends EventTarget {
       })
     })
     events.sort((a, b) => compareEvents(b, a))
-    return keepBoundaryTimestamp ? keepPageBoundary(events, limit) : events.slice(0, limit)
+    return keepPageBoundary(events, limit)
   }
 
   subscribe(
@@ -715,12 +708,12 @@ class ClientService extends EventTarget {
         if (!needSort) {
           return onEvents([...events], !!eosedAt)
         }
+        events.sort((a, b) => compareEvents(b, a))
+        events = keepPageBoundary(events, filter.limit)
         if (!eosed) {
-          events = events.sort((a, b) => compareEvents(b, a)).slice(0, filter.limit)
-          return onEvents([...events.concat(cachedEvents).slice(0, filter.limit)], false)
+          return onEvents(keepPageBoundary(events.concat(cachedEvents), filter.limit), false)
         }
 
-        events = events.sort((a, b) => compareEvents(b, a)).slice(0, filter.limit)
         if (needSaveToDb) {
           indexedDb.putEvents(
             events.map((evt) => ({ event: evt, relays: this.getEventHints(evt.id) }))
@@ -750,7 +743,7 @@ class ClientService extends EventTarget {
         } else {
           // merge new refs with old refs
           timeline.refs = newRefs.concat(timeline.refs).slice(0, TIMELINE_MAX_REFS)
-          onEvents([...events.concat(cachedEvents).slice(0, filter.limit)], true)
+          onEvents(keepPageBoundary(events.concat(cachedEvents), filter.limit), true)
         }
       },
       onclose: onClose
@@ -766,19 +759,14 @@ class ClientService extends EventTarget {
     }
   }
 
-  private async _loadMoreTimeline(
-    key: string,
-    until: number,
-    limit: number,
-    keepBoundaryTimestamp: boolean
-  ) {
+  private async _loadMoreTimeline(key: string, until: number, limit: number) {
     const timeline = this.timelines.get(key)
     if (!timeline || Array.isArray(timeline)) return []
 
     const { filter, urls, refs } = timeline
     const startIdx = refs.findIndex(([, createdAt]) => createdAt <= until)
     let endIdx = startIdx + limit
-    if (keepBoundaryTimestamp && startIdx >= 0 && endIdx < refs.length) {
+    if (startIdx >= 0 && endIdx < refs.length) {
       const boundary = refs[endIdx - 1]?.[1]
       while (endIdx < refs.length && refs[endIdx][1] === boundary) {
         endIdx++
@@ -799,15 +787,11 @@ class ClientService extends EventTarget {
     // A relay can replay cached events at the inclusive boundary. Allow room for
     // those IDs so the request can still fill the page with unseen events.
     const overlapIds = new Set(
-      keepBoundaryTimestamp
-        ? cachedEvents.filter((event) => event.created_at === cachedBoundary).map(({ id }) => id)
-        : []
+      cachedEvents.filter((event) => event.created_at === cachedBoundary).map(({ id }) => id)
     )
-    const queryUntil =
-      cachedBoundary === undefined ? until : cachedBoundary - (keepBoundaryTimestamp ? 0 : 1)
     let events = await this.query(urls, {
       ...filter,
-      until: queryUntil,
+      until: cachedBoundary ?? until,
       limit: remaining + overlapIds.size
     })
     events = events.filter(({ id }) => !overlapIds.has(id))
@@ -815,20 +799,18 @@ class ClientService extends EventTarget {
       this.addEventToCache(evt)
     })
     events.sort((a, b) => compareEvents(b, a))
-    events = keepBoundaryTimestamp
-      ? keepPageBoundary(events, remaining)
-      : events.slice(0, remaining)
+    events = keepPageBoundary(events, remaining)
 
     // Prevent concurrent requests from duplicating the same event.
     const lastRefCreatedAt = refs.at(-1)?.[1] ?? dayjs().unix()
-    const lastSecondIds = keepBoundaryTimestamp
-      ? new Set(refs.filter(([, time]) => time === lastRefCreatedAt).map(([id]) => id))
-      : undefined
+    const lastSecondIds = new Set(
+      refs.filter(([, time]) => time === lastRefCreatedAt).map(([id]) => id)
+    )
     const newRefs = events
       .filter(
         ({ id, created_at }) =>
           created_at < lastRefCreatedAt ||
-          (created_at === lastRefCreatedAt && lastSecondIds && !lastSecondIds.has(id))
+          (created_at === lastRefCreatedAt && !lastSecondIds.has(id))
       )
       .map((evt) => [evt.id, evt.created_at] as TTimelineRef)
     refs.push(...newRefs)

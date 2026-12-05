@@ -2,7 +2,12 @@ import type { NostrEvent } from 'nostr-tools'
 import type { TNotificationFilter } from '@/types'
 import { isLocalNetworkUrl, normalizeUrl } from '@/lib/url'
 import { SmartPool } from '@/lib/smart-pool'
-import { isForMutedNote, NOTIFICATION_KINDS, notificationFilter } from '@/lib/notification'
+import {
+  getNotificationSubscriptionFilters,
+  isForMutedNote,
+  isIndirectCommentNotification,
+  notificationFilter
+} from '@/lib/notification'
 import { NotificationProcessor, type NotificationCursor } from '@/lib/notification-processor'
 import { fetchTrustPercentiles, meetsTrustScore, type JsonRequest } from '@/lib/trust-score'
 import { validateZapReceipt } from '@/lib/zap-validation'
@@ -21,6 +26,8 @@ export type BackgroundNotificationConfig = {
   trusted: string[]
   minTrustScore: number
   hideMutedMentions: boolean
+  hideIndirect?: boolean
+  indirectReplyDescription?: string
   zapIssuer: string
 }
 export type BackgroundPorts = {
@@ -69,6 +76,7 @@ export class BackgroundNotificationRunner {
         notificationFilter(event, {
           pubkey: config.pubkey,
           mutePubkeySet: muted,
+          hideIndirect: config.hideIndirect,
           hideContentMentioningMutedUsers: config.hideMutedMentions,
           meetsMinTrustScore: (key) =>
             meetsTrustScore(key, config.pubkey, config.minTrustScore, trusted, async (key) => {
@@ -84,7 +92,13 @@ export class BackgroundNotificationRunner {
               recipient === config.pubkey ? config.zapIssuer || null : null
             )
         }),
-      notify: (event, type) => ports.notify(event.id, config.descriptions[type] ?? 'Jumble')
+      notify: (event, type) => {
+        const description =
+          type === 'replies' && isIndirectCommentNotification(event, config.pubkey)
+            ? (config.indirectReplyDescription ?? config.descriptions[type])
+            : config.descriptions[type]
+        return ports.notify(event.id, description ?? 'Jumble')
+      }
     })
   }
   async start() {
@@ -97,15 +111,17 @@ export class BackgroundNotificationRunner {
     try {
       const relay = await this.pool.ensureRelay(url)
       if (this.stopped) return
+      // The service can boot with a saved configuration from before root replies were supported.
+      const includeRootReplies =
+        typeof this.config.hideIndirect === 'boolean' && !!this.config.indirectReplyDescription
       const closer = relay.subscribe(
-        [
-          {
-            '#p': [this.config.pubkey],
-            kinds: NOTIFICATION_KINDS,
+        getNotificationSubscriptionFilters(this.config.pubkey, includeRootReplies).map(
+          (filter) => ({
+            ...filter,
             since: Math.max(Math.floor(Date.now() / 1000) - 300, this.config.enabledAt),
             limit: 100
-          }
-        ],
+          })
+        ),
         {
           onevent: (event: NostrEvent) => {
             this.subscribed.add(url)

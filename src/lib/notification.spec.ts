@@ -42,6 +42,38 @@ function filter(
 }
 
 describe('notificationFilter', () => {
+  it('keeps NIP-22 replies to the root author unless indirect notifications are hidden', async () => {
+    const tags = [
+      ['P', currentPubkey],
+      ['p', '4'.repeat(64)]
+    ]
+    const indirect = createEvent({ kind: ExtendedKind.COMMENT, tags, content: 'Reply' })
+    const direct = createEvent({
+      kind: ExtendedKind.COMMENT,
+      tags: [...tags, ['p', currentPubkey]]
+    })
+    const mention = {
+      ...indirect,
+      id: '7'.repeat(64),
+      content: `nostr:${nip19.npubEncode(currentPubkey)}`
+    }
+    const options = {
+      pubkey: currentPubkey,
+      mutePubkeySet: new Set<string>(),
+      meetsMinTrustScore: async () => true,
+      validateZapReceipt: async () => true
+    }
+
+    await expect(notificationFilter(indirect, options)).resolves.toBe(true)
+    await expect(notificationFilter(indirect, { ...options, hideIndirect: true })).resolves.toBe(
+      false
+    )
+    await expect(notificationFilter(direct, { ...options, hideIndirect: true })).resolves.toBe(true)
+    await expect(notificationFilter(mention, { ...options, hideIndirect: true })).resolves.toBe(
+      true
+    )
+  })
+
   it('keeps a reaction without a k tag as a kind 1 reaction', async () => {
     const event = createEvent({ tags: [['p', currentPubkey]] })
 

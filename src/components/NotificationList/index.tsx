@@ -8,6 +8,7 @@ import { usePrimaryPage } from '@/PageManager'
 import { useDeepBrowsing } from '@/providers/DeepBrowsingProvider'
 import { useNostr } from '@/providers/NostrProvider'
 import { useNotification } from '@/providers/NotificationProvider'
+import { useNotificationUserPreference } from '@/providers/NotificationUserPreferenceProvider'
 import { useUserPreferences } from '@/providers/UserPreferencesProvider'
 import notificationService from '@/services/notification.service'
 import dayjs from 'dayjs'
@@ -32,7 +33,8 @@ export default function NotificationList() {
   const { pubkey } = useNostr()
   const { getNotificationsSeenAt } = useNotification()
   const { notificationTabs } = useUserPreferences()
-  const filterFn = useNotificationFilter()
+  const { hideIndirect } = useNotificationUserPreference()
+  const filterFn = useNotificationFilter(hideIndirect)
   const visibleTabs = useMemo(
     () => notificationTabs.filter((tab) => !tab.hidden),
     [notificationTabs]

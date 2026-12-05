@@ -45,21 +45,19 @@ it('completes a partially cached second before advancing a merged notification t
       return { close: vi.fn() }
     })
 
-  const options = { keepBoundaryTimestamp: true }
   const onEvents = vi.fn()
   const { closer, timelineKey } = await client.subscribeTimeline(
     [
       { urls: relays, filter: { '#p': [pubkey], kinds: [ExtendedKind.COMMENT], limit: 100 } },
       { urls: relays, filter: { '#P': [pubkey], kinds: [ExtendedKind.COMMENT], limit: 100 } }
     ],
-    { onEvents, onNew: vi.fn() },
-    options
+    { onEvents, onNew: vi.fn() }
   )
 
   try {
     expect(onEvents).toHaveBeenLastCalledWith(events.slice(0, 120), true)
 
-    const secondPage = await client.loadMoreTimeline(timelineKey, 41, 100, options)
+    const secondPage = await client.loadMoreTimeline(timelineKey, 41, 100)
     expect(secondPage).toEqual(events.slice(120, 240))
     const pageFilters = subscriptions.mock.calls.slice(2).map(([, filter]) => filter as Filter)
     expect(pageFilters).toHaveLength(2)
@@ -68,11 +66,48 @@ it('completes a partially cached second before advancing a merged notification t
     )
     expect(pageFilters.every(({ until, limit }) => until === 41 && limit === 100)).toBe(true)
 
+    await expect(client.loadMoreTimeline(timelineKey, 40, 100)).resolves.toEqual(events.slice(240))
+
     // Repeating the same request still returns those events once.
-    await expect(client.loadMoreTimeline(timelineKey, 41, 100, options)).resolves.toEqual(
-      secondPage
-    )
+    await expect(client.loadMoreTimeline(timelineKey, 41, 100)).resolves.toEqual(secondPage)
   } finally {
     closer()
   }
 })
+
+it.each([true, false])(
+  'uses the subscription ordering to handle the page boundary (sort: %s)',
+  async (needSort) => {
+    const [oldest, boundaryFirst, newest, boundarySecond] = [29, 30, 31, 30].map(
+      (created_at, index): Event => ({
+        id: String(index + 1).repeat(64),
+        pubkey: 'c'.repeat(64),
+        created_at,
+        kind: 1,
+        tags: [],
+        content: '',
+        sig: ''
+      })
+    )
+    const relayOrder = [oldest, boundaryFirst, newest, boundarySecond]
+    vi.spyOn(client, 'subscribe').mockImplementation((_urls, _filter, handlers) => {
+      relayOrder.forEach((event) => handlers.onevent?.(event))
+      queueMicrotask(() => handlers.oneose?.(true))
+      return { close: vi.fn() }
+    })
+    const onEvents = vi.fn()
+    const { closer } = await client.subscribeTimeline(
+      [{ urls: ['wss://feed.example/'], filter: { kinds: [1], limit: 2 } }],
+      { onEvents, onNew: vi.fn() },
+      { needSort }
+    )
+    try {
+      expect(onEvents).toHaveBeenLastCalledWith(
+        needSort ? [newest, boundaryFirst, boundarySecond] : relayOrder,
+        true
+      )
+    } finally {
+      closer()
+    }
+  }
+)

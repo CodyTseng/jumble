@@ -9,7 +9,7 @@ import type { NostrEvent } from 'nostr-tools'
 import { useCallback } from 'react'
 import { useMutedNoteNotifications } from './useMutedNoteNotifications'
 
-export function useNotificationFilter() {
+export function useNotificationFilter(hideIndirect: boolean) {
   const { pubkey } = useNostr()
   const { mutePubkeySet } = useMuteList()
   const { mutedNoteKeys } = useMutedNoteNotifications()
@@ -23,6 +23,7 @@ export function useNotificationFilter() {
         pubkey,
         mutePubkeySet,
         mutedNoteKeys,
+        hideIndirect,
         hideContentMentioningMutedUsers,
         validateZapReceipt: (receipt) => lightning.validateZapReceipt(receipt),
         meetsMinTrustScore: async (target: string) => {
@@ -34,6 +35,7 @@ export function useNotificationFilter() {
       pubkey,
       mutePubkeySet,
       mutedNoteKeys,
+      hideIndirect,
       hideContentMentioningMutedUsers,
       trustScoreThreshold,
       meetsMinTrustScore

@@ -46,10 +46,7 @@ export function MentionNotification({
       if (isMention) return true
       if (notification.kind === ExtendedKind.POLL) return true
 
-      if (
-        notification.kind === ExtendedKind.VOICE_COMMENT ||
-        notification.kind === ExtendedKind.COMMENT
-      ) {
+      if (notification.kind === ExtendedKind.VOICE_COMMENT) {
         const parentPTag = notification.tags.findLast(tagNameEquals('p'))
         const parentPubkey = parentPTag?.[1]
         return parentPubkey === pubkey
@@ -76,10 +73,12 @@ export function MentionNotification({
       }
       return false
     }
-    checkIsDirectMention().then(setIsDirectMention)
+    if (notification.kind !== ExtendedKind.COMMENT) {
+      checkIsDirectMention().then(setIsDirectMention)
+    }
   }, [pubkey, notification, isMention])
 
-  if (hideIndirect && !isDirectMention) {
+  if (hideIndirect && notification.kind !== ExtendedKind.COMMENT && !isDirectMention) {
     return null
   }
 

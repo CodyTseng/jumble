@@ -1,6 +1,5 @@
-import { ExtendedKind } from '@/constants'
 import { compareEvents, getEventAuthorPubkey, sortEventsDesc } from '@/lib/event'
-import { NOTIFICATION_KINDS } from '@/lib/notification'
+import { getNotificationSubscriptionFilters } from '@/lib/notification'
 import { getDefaultRelayUrls } from '@/lib/relay'
 import { mergeTimelines } from '@/lib/timeline'
 import { NostrEvent } from 'nostr-tools'
@@ -116,9 +115,7 @@ class NotificationService {
 
   async loadMore(limit = SUBSCRIPTION_LIMIT): Promise<boolean> {
     if (!this.timelineKey || this.until === undefined) return false
-    const newEvents = await client.loadMoreTimeline(this.timelineKey, this.until, limit, {
-      keepBoundaryTimestamp: true
-    })
+    const newEvents = await client.loadMoreTimeline(this.timelineKey, this.until, limit)
     if (newEvents.length === 0) {
       this.until = undefined
       this.emitDataChanged()
@@ -144,10 +141,10 @@ class NotificationService {
     this.initialLoading = true
     this.emitLoadingChanged()
 
-    const filters = [
-      { '#p': [pubkey], kinds: NOTIFICATION_KINDS, limit: SUBSCRIPTION_LIMIT },
-      { '#P': [pubkey], kinds: [ExtendedKind.COMMENT], limit: SUBSCRIPTION_LIMIT }
-    ]
+    const filters = getNotificationSubscriptionFilters(pubkey).map((filter) => ({
+      ...filter,
+      limit: SUBSCRIPTION_LIMIT
+    }))
 
     try {
       const cached = await client.getEventsFromIndexed(filters, SUBSCRIPTION_LIMIT)
@@ -196,7 +193,7 @@ class NotificationService {
           stuffStatsService.updateStuffStatsByEvents([event])
         }
       },
-      { needSaveToDb: true, keepBoundaryTimestamp: true }
+      { needSaveToDb: true }
     )
 
     if (this.currentPubkey !== pubkey) {

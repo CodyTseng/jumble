@@ -102,9 +102,7 @@ describe('notification timeline', () => {
     expect(notificationService.getEvents()).toEqual([direct, indirect])
     expect(getNotificationFilterType(indirect, account)).toBe('replies')
     await expect(notificationService.loadMore()).resolves.toBe(true)
-    expect(client.loadMoreTimeline).toHaveBeenCalledWith('notifications', 19, 100, {
-      keepBoundaryTimestamp: true
-    })
+    expect(client.loadMoreTimeline).toHaveBeenCalledWith('notifications', 19, 100)
     expect(notificationService.getEvents()).toEqual([direct, indirect, olderIndirect])
   })
 })

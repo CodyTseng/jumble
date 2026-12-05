@@ -5,7 +5,7 @@ import { useDmUnread } from '@/hooks/useDmUnread'
 import { useNotificationFilter } from '@/hooks/useNotificationFilter'
 import { getEventAuthorPubkey } from '@/lib/event'
 import { toDmConversation } from '@/lib/link'
-import { getNotificationFilterType } from '@/lib/notification'
+import { getNotificationFilterType, isIndirectCommentNotification } from '@/lib/notification'
 import { usePrimaryPage, useSecondaryPage } from '@/PageManager'
 import client from '@/services/client.service'
 import dmService from '@/services/dm.service'
@@ -14,10 +14,11 @@ import storage from '@/services/local-storage.service'
 import systemNotification from '@/services/system-notification'
 import { TNotificationFilter } from '@/types'
 import { TFunction } from 'i18next'
-import { matchFilter, NostrEvent } from 'nostr-tools'
+import { NostrEvent } from 'nostr-tools'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNostr } from './NostrProvider'
+import { NotificationUserPreferenceContext } from './NotificationUserPreferenceProvider'
 import { useUserPreferences } from './UserPreferencesProvider'
 
 type TNotificationContext = {
@@ -70,7 +71,16 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const active = useMemo(() => current === 'notifications', [current])
   const { pubkey, notificationsSeenAt, updateNotificationsSeenAt } = useNostr()
   const { notificationTabs, enableDm } = useUserPreferences()
-  const filterFn = useNotificationFilter()
+  const [hideIndirect, setHideIndirect] = useState(() => storage.getHideIndirectNotifications())
+  const updateHideIndirect = useCallback((enabled: boolean) => {
+    setHideIndirect(enabled)
+    storage.setHideIndirectNotifications(enabled)
+  }, [])
+  const notificationPreferences = useMemo(
+    () => ({ hideIndirect, updateHideIndirect }),
+    [hideIndirect, updateHideIndirect]
+  )
+  const filterFn = useNotificationFilter(hideIndirect)
   const unreadNotificationFilter = useMemo(() => {
     const firstVisibleTab = notificationTabs.find((tab) => !tab.hidden)
     return new Set(firstVisibleTab?.filters ?? [])
@@ -91,7 +101,14 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       ),
     [t]
   )
-  useNativeRelayNotifications(pubkey, unreadNotificationFilter, nativeDescriptions)
+  const indirectReplyDescription = t('replied')
+  useNativeRelayNotifications(
+    pubkey,
+    unreadNotificationFilter,
+    nativeDescriptions,
+    hideIndirect,
+    indirectReplyDescription
+  )
   const [readNotificationIdSet, setReadNotificationIdSet] = useState<Set<string>>(new Set())
   const [filteredNewNotifications, setFilteredNewNotifications] = useState<NostrEvent[]>([])
   const { unreadCount: dmUnreadCount, shouldIncludeConversation } = useDmUnread()
@@ -199,26 +216,27 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         const author = getEventAuthorPubkey(event)
         const profile = await client.fetchProfile(author)
         if (cancelled || !canNotify()) return
+        const description =
+          type === 'replies' && isIndirectCommentNotification(event, pubkey)
+            ? indirectReplyDescription
+            : getSystemNotificationDescription(type, t)
         await systemNotification.show({
           id: event.id,
           title: 'Jumble',
-          body: `${profile?.username ?? author.slice(0, 8)} ${getSystemNotificationDescription(type, t)}`,
+          body: `${profile?.username ?? author.slice(0, 8)} ${description}`,
           target: SYSTEM_NOTIFICATION_TARGET
         })
       }
     })
     const unsubscribe = notificationService.onNewEvent((event) => {
-      // System alerts are only for events addressed to this account via a lowercase p tag.
-      if (canNotify() && matchFilter({ '#p': [pubkey] }, event)) {
-        void processor.process(event).catch(() => undefined)
-      }
+      if (canNotify()) void processor.process(event).catch(() => undefined)
     })
     return () => {
       cancelled = true
       processor.stop()
       unsubscribe()
     }
-  }, [enableDm, pubkey, filterFn, unreadNotificationFilter, t])
+  }, [enableDm, pubkey, filterFn, unreadNotificationFilter, indirectReplyDescription, t])
 
   useEffect(() => {
     if (active) {
@@ -349,7 +367,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         markNotificationAsRead
       }}
     >
-      {children}
+      <NotificationUserPreferenceContext.Provider value={notificationPreferences}>
+        {children}
+      </NotificationUserPreferenceContext.Provider>
     </NotificationContext.Provider>
   )
 }

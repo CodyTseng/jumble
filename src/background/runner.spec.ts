@@ -1,3 +1,4 @@
+import { ExtendedKind } from '@/constants'
 import { getEventKey } from '@/lib/event-core'
 import { finalizeEvent, kinds, matchFilters, type Filter, type NostrEvent } from 'nostr-tools'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -153,3 +154,82 @@ it('records a muted article reaction without fetching its target', async () => {
     runner.stop()
   }
 })
+
+it.each([false, true, undefined])(
+  'shares the NIP-22 notification scope with the list (hide indirect: %s)',
+  async (hideIndirect) => {
+    const created_at = Math.floor(Date.now() / 1000)
+    const account = finalizeEvent(
+      { kind: 1, created_at, tags: [], content: 'Root note' },
+      new Uint8Array(32).fill(8)
+    )
+    const otherKey = new Uint8Array(32).fill(9)
+    const makeReply = (parent: string, kind = ExtendedKind.COMMENT) =>
+      finalizeEvent(
+        {
+          kind,
+          created_at,
+          tags: [
+            ['P', account.pubkey],
+            ['E', account.id],
+            ['p', parent],
+            ['e', account.id]
+          ],
+          content: 'Reply'
+        },
+        otherKey
+      )
+    const direct = makeReply(account.pubkey)
+    const indirect = makeReply(direct.pubkey)
+    const unrelated = makeReply(direct.pubkey, kinds.ShortTextNote)
+    FakeWebSocket.events = [direct, indirect, unrelated, direct]
+    const ports: BackgroundPorts = {
+      websocket: FakeWebSocket as unknown as typeof WebSocket,
+      fetchJson: vi.fn(),
+      saveCursor: vi.fn(),
+      notify: vi.fn(),
+      isForeground: () => false,
+      isOnline: () => true,
+      status: vi.fn(),
+      error: vi.fn()
+    }
+    const runner = new BackgroundNotificationRunner(
+      {
+        pubkey: account.pubkey,
+        relays: ['wss://public.example/'],
+        enabledAt: created_at,
+        filters: ['replies'],
+        descriptions: { replies: 'replied to your note' },
+        ...(hideIndirect !== undefined && { indirectReplyDescription: 'replied', hideIndirect }),
+        muted: [],
+        trusted: [],
+        minTrustScore: 0,
+        hideMutedMentions: false,
+        zapIssuer: ''
+      },
+      ports
+    )
+    try {
+      await runner.start()
+      await vi.waitFor(() =>
+        expect(ports.notify).toHaveBeenCalledWith(direct.id, 'replied to your note')
+      )
+      if (hideIndirect === false) {
+        await vi.waitFor(() => expect(ports.notify).toHaveBeenCalledWith(indirect.id, 'replied'))
+      }
+      expect(ports.notify).toHaveBeenCalledTimes(hideIndirect === false ? 2 : 1)
+      const rootFilter = expect.objectContaining({
+        '#P': [account.pubkey],
+        kinds: [ExtendedKind.COMMENT]
+      })
+      if (hideIndirect === undefined) {
+        expect(FakeWebSocket.requests[0]).not.toContainEqual(rootFilter)
+      } else {
+        expect(FakeWebSocket.requests[0]).toContainEqual(rootFilter)
+      }
+      expect(ports.error).not.toHaveBeenCalled()
+    } finally {
+      runner.stop()
+    }
+  }
+)
