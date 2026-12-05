@@ -1,6 +1,17 @@
 import { NostrEvent } from 'nostr-tools'
 import { compareEvents } from './event'
 
+// A timestamp-only cursor skips the whole final second on the next page.
+export function keepPageBoundary(events: NostrEvent[], limit: number): NostrEvent[] {
+  if (limit <= 0 || events.length <= limit) return events
+  const boundary = events[limit - 1].created_at
+  let end = limit
+  while (end < events.length && events[end].created_at === boundary) {
+    end++
+  }
+  return events.slice(0, end)
+}
+
 export function mergeTimelines(timelines: NostrEvent[][], limit?: number) {
   if (timelines.length === 0) return []
   if (timelines.length === 1) return [...timelines[0]]

@@ -6,7 +6,7 @@ import { TDmConversation, TDmMessage, TGifRecord, TRelayInfo } from '@/types'
 import { TPostDraft } from '@/types/post-draft'
 import { mergeRelayObservationRecord, RelayObservationRecord } from '@/lib/relay-observation'
 import dayjs from 'dayjs'
-import { Event, Filter, kinds, matchFilter } from 'nostr-tools'
+import { Event, Filter, kinds, matchFilters } from 'nostr-tools'
 
 export type TNipCdCatalogRecord = {
   executor: string
@@ -707,7 +707,11 @@ class IndexedDbService {
     })
   }
 
-  async getEvents({ limit, ...filter }: Filter): Promise<{ event: Event; relays: string[] }[]> {
+  async getEvents(
+    filter: Filter | Filter[],
+    limit = Array.isArray(filter) ? undefined : filter.limit
+  ): Promise<{ event: Event; relays: string[] }[]> {
+    const filters = Array.isArray(filter) ? filter : [filter]
     await this.initPromise
     return new Promise((resolve, reject) => {
       if (!this.db) {
@@ -723,7 +727,7 @@ class IndexedDbService {
         const cursor = (event.target as IDBRequest).result
         if (cursor && (!limit || results.length < limit)) {
           const item = cursor.value as { event: Event; relays: string[] }
-          if (matchFilter(filter, item.event)) {
+          if (matchFilters(filters, item.event)) {
             results.push(item)
           }
           cursor.continue()

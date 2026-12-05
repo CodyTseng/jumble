@@ -13,7 +13,7 @@ import { formatPubkey, isValidPubkey, pubkeyToNpub, userIdToPubkey } from '@/lib
 import { filterOutBigRelays, getDefaultRelayUrls, getSearchRelayUrls } from '@/lib/relay'
 import { SmartPool } from '@/lib/smart-pool'
 import { getPubkeysFromPTags, getServersFromServerTags, tagNameEquals } from '@/lib/tag'
-import { mergeTimelines } from '@/lib/timeline'
+import { keepPageBoundary, mergeTimelines } from '@/lib/timeline'
 import { subscribeRelays } from '@/lib/relay-subscription'
 import { isLocalNetworkUrl, isWebsocketUrl, normalizeUrl } from '@/lib/url'
 import { isSafari } from '@/lib/utils'
@@ -425,8 +425,8 @@ class ClientService extends EventTarget {
     return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
   }
 
-  async getEventsFromIndexed(filter: Filter) {
-    const items = await indexedDb.getEvents(filter)
+  async getEventsFromIndexed(filter: Filter | Filter[], limit?: number) {
+    const items = await indexedDb.getEvents(filter, limit)
     const storedEvents: NEvent[] = []
     items.forEach((item) => {
       storedEvents.push(item.event)
@@ -476,7 +476,9 @@ class ClientService extends EventTarget {
 
               timelines[i] = _events
               if (eosedCount >= threshold) {
-                const events = mergeTimelines(timelines, filter.limit)
+                const events = needSort
+                  ? keepPageBoundary(mergeTimelines(timelines), filter.limit)
+                  : mergeTimelines(timelines, filter.limit)
                 onEvents(events, eosedCount >= requestCount)
               }
             },
@@ -530,7 +532,8 @@ class ClientService extends EventTarget {
         events.push(evt)
       })
     })
-    return events.sort((a, b) => compareEvents(b, a)).slice(0, limit)
+    events.sort((a, b) => compareEvents(b, a))
+    return keepPageBoundary(events, limit)
   }
 
   subscribe(
@@ -705,12 +708,12 @@ class ClientService extends EventTarget {
         if (!needSort) {
           return onEvents([...events], !!eosedAt)
         }
+        events.sort((a, b) => compareEvents(b, a))
+        events = keepPageBoundary(events, filter.limit)
         if (!eosed) {
-          events = events.sort((a, b) => compareEvents(b, a)).slice(0, filter.limit)
-          return onEvents([...events.concat(cachedEvents).slice(0, filter.limit)], false)
+          return onEvents(keepPageBoundary(events.concat(cachedEvents), filter.limit), false)
         }
 
-        events = events.sort((a, b) => compareEvents(b, a)).slice(0, filter.limit)
         if (needSaveToDb) {
           indexedDb.putEvents(
             events.map((evt) => ({ event: evt, relays: this.getEventHints(evt.id) }))
@@ -740,7 +743,7 @@ class ClientService extends EventTarget {
         } else {
           // merge new refs with old refs
           timeline.refs = newRefs.concat(timeline.refs).slice(0, TIMELINE_MAX_REFS)
-          onEvents([...events.concat(cachedEvents).slice(0, filter.limit)], true)
+          onEvents(keepPageBoundary(events.concat(cachedEvents), filter.limit), true)
         }
       },
       onclose: onClose
@@ -762,37 +765,69 @@ class ClientService extends EventTarget {
 
     const { filter, urls, refs } = timeline
     const startIdx = refs.findIndex(([, createdAt]) => createdAt <= until)
+    // Callers use the last event's timestamp minus one as the next cursor.
+    // Include all cached events from that second, even if the page exceeds limit.
+    let endIdx = startIdx + limit
+    if (startIdx >= 0 && endIdx < refs.length) {
+      const boundary = refs[endIdx - 1]?.[1]
+      while (endIdx < refs.length && refs[endIdx][1] === boundary) {
+        endIdx++
+      }
+    }
     const cachedEvents =
       startIdx >= 0
         ? ((
-            await this.eventDataLoader.loadMany(
-              refs.slice(startIdx, startIdx + limit).map(([id]) => id)
-            )
+            await this.eventDataLoader.loadMany(refs.slice(startIdx, endIdx).map(([id]) => id))
           ).filter((evt) => !!evt && !(evt instanceof Error)) as NEvent[])
         : []
     if (cachedEvents.length >= limit) {
       return cachedEvents
     }
 
-    until = cachedEvents.length ? cachedEvents[cachedEvents.length - 1].created_at - 1 : until
-    limit = limit - cachedEvents.length
-    let events = await this.query(urls, { ...filter, until, limit })
+    const cachedBoundary = cachedEvents.at(-1)?.created_at
+    const remaining = limit - cachedEvents.length
+    // Include the oldest cached second to find other events from that second.
+    // Budget extra slots for cached IDs the relay may send back.
+    const overlapIds = new Set(
+      cachedEvents.filter((event) => event.created_at === cachedBoundary).map(({ id }) => id)
+    )
+    let events = await this.query(urls, {
+      ...filter,
+      until: cachedBoundary ?? until,
+      limit: remaining + overlapIds.size
+    })
+    events = events.filter(({ id }) => !overlapIds.has(id))
     events.forEach((evt) => {
       this.addEventToCache(evt)
     })
-    events = events.sort((a, b) => compareEvents(b, a)).slice(0, limit)
+    events.sort((a, b) => compareEvents(b, a))
+    events = keepPageBoundary(events, remaining)
 
-    // Prevent concurrent requests from duplicating the same event
-    const lastRefCreatedAt = refs.length > 0 ? refs[refs.length - 1][1] : dayjs().unix()
-    timeline.refs.push(
-      ...events
-        .filter((evt) => evt.created_at < lastRefCreatedAt)
-        .map((evt) => [evt.id, evt.created_at] as TTimelineRef)
+    // Read the cache tail after the query in case another request extended it.
+    // Append older events and add only unseen IDs from the current tail second.
+    const lastRefCreatedAt = refs.at(-1)?.[1] ?? dayjs().unix()
+    const lastSecondIds = new Set(
+      refs.filter(([, time]) => time === lastRefCreatedAt).map(([id]) => id)
     )
-    if (timeline.refs.length > TIMELINE_MAX_REFS) {
-      timeline.refs.length = TIMELINE_MAX_REFS
+    const newRefs = events
+      .filter(
+        ({ id, created_at }) =>
+          created_at < lastRefCreatedAt ||
+          (created_at === lastRefCreatedAt && !lastSecondIds.has(id))
+      )
+      .map((evt) => [evt.id, evt.created_at] as TTimelineRef)
+    refs.push(...newRefs)
+    // New IDs from the tail second may sort before the cached IDs at that time.
+    if (newRefs[0]?.[1] === lastRefCreatedAt) {
+      refs.sort(([idA, timeA], [idB, timeB]) => timeB - timeA || idA.localeCompare(idB))
     }
-    return [...cachedEvents, ...events]
+    if (refs.length > TIMELINE_MAX_REFS) {
+      refs.length = TIMELINE_MAX_REFS
+    }
+
+    // Cached and fetched IDs can interleave within the second they share.
+    const page = [...cachedEvents, ...events]
+    return overlapIds.size > 0 ? page.sort((a, b) => compareEvents(b, a)) : page
   }
 
   /** =========== Event =========== */
@@ -967,10 +1002,8 @@ class ClientService extends EventTarget {
         return indexedDbCache
       }
     } else if (eventId) {
-      const cache = this.eventCacheMap.get(eventId)
-      if (cache) {
-        return cache
-      }
+      const cachedEvent = await this.eventCacheMap.get(eventId)
+      if (cachedEvent) return cachedEvent
 
       const cacheFromIndexedDb = await indexedDb.getEventById(eventId)
       if (cacheFromIndexedDb) {
@@ -979,7 +1012,12 @@ class ClientService extends EventTarget {
         return cacheFromIndexedDb.event
       }
     }
-    return this.eventDataLoader.load(id)
+    const pending = this.eventDataLoader.load(id)
+    const cached = this.eventCacheMap.get(id)
+    const event = await pending
+    // Keep successful lookups and let callers retry a target that was unavailable.
+    if (!event && this.eventCacheMap.get(id) === cached) this.eventDataLoader.clear(id)
+    return event
   }
 
   addEventToCache(event: NEvent) {

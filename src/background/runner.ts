@@ -1,8 +1,14 @@
-import type { NostrEvent } from 'nostr-tools'
+import { kinds, nip19, type Filter, type NostrEvent } from 'nostr-tools'
 import type { TNotificationFilter } from '@/types'
 import { isLocalNetworkUrl, normalizeUrl } from '@/lib/url'
 import { SmartPool } from '@/lib/smart-pool'
-import { isForMutedNote, NOTIFICATION_KINDS, notificationFilter } from '@/lib/notification'
+import { subscribeRelays } from '@/lib/relay-subscription'
+import {
+  getNotificationSubscriptionFilters,
+  isForMutedNote,
+  isIndirectCommentNotification,
+  notificationFilter
+} from '@/lib/notification'
 import { NotificationProcessor, type NotificationCursor } from '@/lib/notification-processor'
 import { fetchTrustPercentiles, meetsTrustScore, type JsonRequest } from '@/lib/trust-score'
 import { validateZapReceipt } from '@/lib/zap-validation'
@@ -21,6 +27,8 @@ export type BackgroundNotificationConfig = {
   trusted: string[]
   minTrustScore: number
   hideMutedMentions: boolean
+  hideIndirect?: boolean
+  indirectReplyDescription?: string
   zapIssuer: string
 }
 export type BackgroundPorts = {
@@ -43,6 +51,7 @@ export class BackgroundNotificationRunner {
   private subscribed = new Set<string>()
   private stopped = false
   private retry = new Map<string, ReturnType<typeof setTimeout>>()
+  private targets = new BoundedMap<string, Promise<NostrEvent | undefined>>({ maxSize: 1000 })
   private scores = new BoundedMap<string, Promise<number | null>>({ maxSize: 1000 })
   constructor(
     private config: BackgroundNotificationConfig,
@@ -69,6 +78,8 @@ export class BackgroundNotificationRunner {
         notificationFilter(event, {
           pubkey: config.pubkey,
           mutePubkeySet: muted,
+          hideIndirect: config.hideIndirect,
+          fetchTarget: (id) => this.fetchTarget(id),
           hideContentMentioningMutedUsers: config.hideMutedMentions,
           meetsMinTrustScore: (key) =>
             meetsTrustScore(key, config.pubkey, config.minTrustScore, trusted, async (key) => {
@@ -84,9 +95,59 @@ export class BackgroundNotificationRunner {
               recipient === config.pubkey ? config.zapIssuer || null : null
             )
         }),
-      notify: (event, type) => ports.notify(event.id, config.descriptions[type] ?? 'Jumble')
+      notify: (event, type) => {
+        const description =
+          type === 'replies' && isIndirectCommentNotification(event, config.pubkey)
+            ? config.indirectReplyDescription
+            : config.descriptions[type]
+        return ports.notify(event.id, description ?? 'Jumble')
+      }
     })
   }
+  private async fetchTarget(id: string): Promise<NostrEvent | undefined> {
+    const cached = this.targets.get(id)
+    if (cached) return cached
+    if (this.stopped) return
+
+    let reference: ReturnType<typeof nip19.decode>
+    try {
+      reference = nip19.decode(id)
+    } catch {
+      return
+    }
+    let filter: Filter
+    if (reference.type === 'nevent') {
+      filter = { ids: [reference.data.id], limit: 1 }
+    } else if (reference.type === 'naddr') {
+      const { kind, pubkey, identifier } = reference.data
+      filter = { kinds: [kind], authors: [pubkey], limit: 1 }
+      if (kinds.isAddressableKind(kind)) filter['#d'] = [identifier]
+    } else {
+      return
+    }
+
+    const pending = new Promise<NostrEvent | undefined>((resolve) => {
+      const finish = (event?: NostrEvent) => {
+        subscription.close()
+        this.closers.delete(cancel)
+        resolve(event)
+      }
+      const cancel = { close: () => finish() }
+      const subscription = subscribeRelays(this.pool, this.config.relays, [filter], {
+        onevent: finish,
+        oneose: (complete) => {
+          if (complete) finish()
+        }
+      })
+      this.closers.add(cancel)
+    })
+    this.targets.set(id, pending)
+    void pending.then((event) => {
+      if (!event && this.targets.get(id) === pending) this.targets.delete(id)
+    })
+    return pending
+  }
+
   async start() {
     this.pool.setNetworkOnline(this.ports.isOnline())
     await Promise.all(this.config.relays.map((url) => this.subscribe(url)))
@@ -98,14 +159,11 @@ export class BackgroundNotificationRunner {
       const relay = await this.pool.ensureRelay(url)
       if (this.stopped) return
       const closer = relay.subscribe(
-        [
-          {
-            '#p': [this.config.pubkey],
-            kinds: NOTIFICATION_KINDS,
-            since: Math.max(Math.floor(Date.now() / 1000) - 300, this.config.enabledAt),
-            limit: 100
-          }
-        ],
+        getNotificationSubscriptionFilters(this.config.pubkey).map((filter) => ({
+          ...filter,
+          since: Math.max(Math.floor(Date.now() / 1000) - 300, this.config.enabledAt),
+          limit: 100
+        })),
         {
           onevent: (event: NostrEvent) => {
             this.subscribed.add(url)

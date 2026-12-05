@@ -26,7 +26,9 @@ const RelayNotifications = registerPlugin<{
 export function useNativeRelayNotifications(
   pubkey: string | null | undefined,
   filters: Set<string>,
-  descriptions: Record<string, string>
+  descriptions: Record<string, string>,
+  hideIndirect: boolean,
+  indirectReplyDescription: string
 ) {
   const { mutePubkeySet } = useMuteList()
   const { mutedNoteKeys } = useMutedNoteNotifications()
@@ -41,7 +43,9 @@ export function useNativeRelayNotifications(
     getMinTrustScore,
     hideContentMentioningMutedUsers,
     filters,
-    descriptions
+    descriptions,
+    hideIndirect,
+    indirectReplyDescription
   })
   latest.current = {
     mutePubkeySet,
@@ -50,7 +54,9 @@ export function useNativeRelayNotifications(
     getMinTrustScore,
     hideContentMentioningMutedUsers,
     filters,
-    descriptions
+    descriptions,
+    hideIndirect,
+    indirectReplyDescription
   }
   useEffect(() => {
     if (!isAndroid()) return
@@ -79,6 +85,8 @@ export function useNativeRelayNotifications(
               enabledAt: activation.current,
               filters: Array.from(value.filters),
               descriptions: value.descriptions,
+              hideIndirect: value.hideIndirect,
+              indirectReplyDescription: value.indirectReplyDescription,
               muted: Array.from(value.mutePubkeySet),
               mutedNoteKeys: Array.from(value.mutedNoteKeys),
               trusted: value.getTrustedPubkeys(),
@@ -147,6 +155,8 @@ export function useNativeRelayNotifications(
     mutedNoteKeys,
     filters,
     descriptions,
+    hideIndirect,
+    indirectReplyDescription,
     getMinTrustScore,
     hideContentMentioningMutedUsers
   ])

@@ -1,9 +1,6 @@
 import Image from '@/components/Image'
 import { useFetchEvent } from '@/hooks'
-import { getEventAuthorPubkey } from '@/lib/event'
-import { generateBech32IdFromATag, generateBech32IdFromETag, tagNameEquals } from '@/lib/tag'
-import { useNostr } from '@/providers/NostrProvider'
-import { useNotificationUserPreference } from '@/providers/NotificationUserPreferenceProvider'
+import { getReactionTargetId } from '@/lib/notification'
 import { Heart } from 'lucide-react'
 import { Event } from 'nostr-tools'
 import { useMemo } from 'react'
@@ -20,16 +17,7 @@ export function ReactionNotification({
   onVisibilityChange?: (isVisible: boolean) => void
 }) {
   const { t } = useTranslation()
-  const { pubkey } = useNostr()
-  const { hideIndirect } = useNotificationUserPreference()
-  const eventId = useMemo(() => {
-    const aTag = notification.tags.findLast(tagNameEquals('a'))
-    if (aTag) {
-      return generateBech32IdFromATag(aTag)
-    }
-    const eTag = notification.tags.findLast(tagNameEquals('e'))
-    return eTag ? generateBech32IdFromETag(eTag) : undefined
-  }, [notification, pubkey])
+  const eventId = useMemo(() => getReactionTargetId(notification), [notification])
   const { event } = useFetchEvent(eventId)
   const reaction = useMemo(() => {
     if (!notification.content || notification.content === '+') {
@@ -61,11 +49,6 @@ export function ReactionNotification({
   if (!event || !eventId || !reaction) {
     return null
   }
-  const isOwnNote = getEventAuthorPubkey(event) === pubkey
-  if (hideIndirect && !isOwnNote) {
-    return null
-  }
-
   return (
     <Notification
       notificationId={notification.id}

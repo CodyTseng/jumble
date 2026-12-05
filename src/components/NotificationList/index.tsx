@@ -1,14 +1,19 @@
 import { SPECIAL_TRUST_SCORE_FILTER_ID } from '@/constants'
 import { useInfiniteScroll } from '@/hooks'
-import { useNotificationFilter } from '@/hooks/useNotificationFilter'
+import { useIsDirectNotification, useNotificationFilter } from '@/hooks/useNotificationFilter'
 import { prefersTouchInteraction } from '@/lib/device'
+import { getEventAuthorPubkey } from '@/lib/event-core'
 import { getNotificationFilterType } from '@/lib/notification'
+import { meetsTrustScoreThreshold } from '@/lib/trust-score'
 import { cn } from '@/lib/utils'
 import { usePrimaryPage } from '@/PageManager'
 import { useDeepBrowsing } from '@/providers/DeepBrowsingProvider'
 import { useNostr } from '@/providers/NostrProvider'
 import { useNotification } from '@/providers/NotificationProvider'
+import { useNotificationUserPreference } from '@/providers/NotificationUserPreferenceProvider'
 import { useUserPreferences } from '@/providers/UserPreferencesProvider'
+import { useUserTrust } from '@/providers/UserTrustProvider'
+import fayan from '@/services/fayan.service'
 import notificationService from '@/services/notification.service'
 import dayjs from 'dayjs'
 import { NostrEvent } from 'nostr-tools'
@@ -32,7 +37,11 @@ export default function NotificationList() {
   const { pubkey } = useNostr()
   const { getNotificationsSeenAt } = useNotification()
   const { notificationTabs } = useUserPreferences()
-  const filterFn = useNotificationFilter()
+  const { hideIndirect } = useNotificationUserPreference()
+  const { getMinTrustScore, isUserTrusted } = useUserTrust()
+  const minTrustScore = getMinTrustScore(SPECIAL_TRUST_SCORE_FILTER_ID.NOTIFICATIONS)
+  const filterFn = useNotificationFilter({ hideIndirect: false, minTrustScore: 0 })
+  const checkDirect = useIsDirectNotification()
   const visibleTabs = useMemo(
     () => notificationTabs.filter((tab) => !tab.hidden),
     [notificationTabs]
@@ -40,7 +49,11 @@ export default function NotificationList() {
   const [notificationType, setNotificationType] = useState(visibleTabs[0].id)
   const [customizeOpen, setCustomizeOpen] = useState(false)
   const [lastReadTime, setLastReadTime] = useState(0)
-  const [filteredEvents, setFilteredEvents] = useState<NostrEvent[]>([])
+  const [filteredEvents, setFilteredEvents] = useState<{ event: NostrEvent; direct: boolean }[]>([])
+  const [authorScores, setAuthorScores] = useState(() => new Map<string, number | null>())
+  const scoreRequests = useRef(new Map<string, Promise<number | null>>())
+  const previouslyShown = useRef<{ pubkey: typeof pubkey; ids: Set<string> } | null>(null)
+  const [filtering, setFiltering] = useState(false)
   const [initialLoading, setInitialLoading] = useState(notificationService.getInitialLoading())
   const prefersTouch = useMemo(() => prefersTouchInteraction(), [])
   const topRef = useRef<HTMLDivElement | null>(null)
@@ -78,57 +91,172 @@ export default function NotificationList() {
   useEffect(() => {
     if (!pubkey) {
       setFilteredEvents([])
+      setFiltering(false)
       return
     }
 
-    let cancelled = false
-    const cache = new Map<string, boolean>()
+    let revision = 0
+    const cache = new Map<
+      string,
+      {
+        eligible: Promise<boolean>
+        eligibleResult?: boolean
+        direct?: Promise<boolean | undefined>
+        directResult?: boolean
+      }
+    >()
+    setFilteredEvents([])
 
     const recompute = async () => {
-      const events = notificationService.getEvents()
-      const seenIds = new Set<string>()
-      const passed: NostrEvent[] = []
-      for (const evt of events) {
-        if (seenIds.has(evt.id)) continue
-        seenIds.add(evt.id)
-        let ok = cache.get(evt.id)
-        if (ok === undefined) {
-          ok = await filterFn(evt)
-          if (cancelled) return
-          cache.set(evt.id, ok)
-        }
-        if (ok) passed.push(evt)
+      const currentRevision = ++revision
+      setFiltering(true)
+      const events = [
+        ...new Map(notificationService.getEvents().map((event) => [event.id, event])).values()
+      ]
+      const passed = new Map<string, boolean>()
+      for (const event of events) {
+        const checks = cache.get(event.id)
+        if (checks?.eligibleResult) passed.set(event.id, checks.directResult ?? false)
       }
-      if (!cancelled) {
-        setFilteredEvents(passed)
+      let updateQueued = false
+
+      const publish = () => {
+        if (updateQueued) return
+        updateQueued = true
+        queueMicrotask(() => {
+          updateQueued = false
+          if (currentRevision !== revision) return
+          setFilteredEvents(
+            events.flatMap((event) => {
+              const direct = passed.get(event.id)
+              return direct === undefined ? [] : [{ event, direct }]
+            })
+          )
+        })
       }
+
+      // Restore every cached row before a pending lookup can hold up a later batch.
+      publish()
+
+      // Look up authors in batches even when indirect notifications are visible.
+      // Publish each accepted event as soon as its available checks finish.
+      for (let offset = 0; offset < events.length; offset += SHOW_COUNT) {
+        const batch = events.slice(offset, offset + SHOW_COUNT)
+        await Promise.all(
+          batch.map(async (event) => {
+            let checks = cache.get(event.id)
+            if (!checks) {
+              checks = { eligible: filterFn(event).catch(() => false) }
+              cache.set(event.id, checks)
+            }
+            checks.eligibleResult ??= await checks.eligible
+            if (!checks.eligibleResult || currentRevision !== revision) return
+            passed.set(event.id, checks.directResult ?? false)
+            publish()
+            if (checks.directResult !== undefined) return
+
+            const pending = (checks.direct ??= checkDirect(event).catch(() => undefined))
+            const direct = await pending
+            if (checks.direct === pending) checks.directResult = direct
+            if (direct && currentRevision === revision) {
+              passed.set(event.id, true)
+              publish()
+            }
+          })
+        )
+        if (currentRevision !== revision) return
+      }
+      publish()
+      setFiltering(false)
     }
 
     recompute()
     const unsub = notificationService.onDataChanged(recompute)
+    const unsubLoading = notificationService.onLoadingChanged((loading) => {
+      if (!loading) return
+      revision++
+      for (const checks of cache.values()) {
+        if (checks.directResult === undefined) checks.direct = undefined
+      }
+    })
     return () => {
-      cancelled = true
+      revision++
       unsub()
+      unsubLoading()
     }
-  }, [pubkey, filterFn])
+  }, [pubkey, filterFn, checkDirect])
 
   const handleLoadMore = useCallback(async () => {
     return notificationService.loadMore(LOAD_MORE_LIMIT)
   }, [])
 
+  const trustFilterEnabled = minTrustScore > 0
+  useEffect(() => {
+    if (!trustFilterEnabled) return
+    const authors = new Set(filteredEvents.map(({ event }) => getEventAuthorPubkey(event)))
+    const requests = scoreRequests.current
+    let cancelled = false
+    for (const author of authors) {
+      if (authorScores.has(author)) {
+        requests.delete(author)
+        continue
+      }
+      if (isUserTrusted(author)) continue
+
+      let request = requests.get(author)
+      if (!request) {
+        request = fayan.fetchUserPercentile(author).catch(() => null)
+        requests.set(author, request)
+      }
+      // A slow score request should only delay filtering that author's rows.
+      void request.then((score) => {
+        if (!cancelled) setAuthorScores((previous) => new Map(previous).set(author, score))
+      })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [trustFilterEnabled, filteredEvents, authorScores, isUserTrusted])
+
   const notifications = useMemo(() => {
     const enabledFilters = new Set(selectedTab.filters)
-    return filteredEvents.filter((event) => {
+    return filteredEvents.flatMap(({ event, direct }) => {
+      if (hideIndirect && !direct) return []
+      if (minTrustScore > 0) {
+        const author = getEventAuthorPubkey(event)
+        if (!isUserTrusted(author)) {
+          const score = authorScores.get(author)
+          // Keep rows already on screen while fetching a score for the first time.
+          const passesTrust =
+            score === undefined
+              ? previouslyShown.current?.pubkey === pubkey &&
+                previouslyShown.current.ids.has(event.id)
+              : meetsTrustScoreThreshold(score, minTrustScore)
+          if (!passesTrust) return []
+        }
+      }
       const filter = getNotificationFilterType(event, pubkey)
-      return filter !== null && enabledFilters.has(filter)
+      return filter !== null && enabledFilters.has(filter) ? [event] : []
     })
-  }, [filteredEvents, selectedTab, pubkey])
+  }, [
+    filteredEvents,
+    hideIndirect,
+    selectedTab,
+    pubkey,
+    minTrustScore,
+    authorScores,
+    isUserTrusted
+  ])
+
+  useEffect(() => {
+    previouslyShown.current = { pubkey, ids: new Set(notifications.map((event) => event.id)) }
+  }, [notifications, pubkey])
 
   const { visibleItems, shouldShowLoadingIndicator, bottomRef, setShowCount } = useInfiniteScroll({
     items: notifications,
     showCount: SHOW_COUNT,
     onLoadMore: handleLoadMore,
-    initialLoading
+    initialLoading: initialLoading || filtering
   })
 
   const groupedNotifications = useMemo(() => groupNotifications(visibleItems), [visibleItems])
@@ -175,7 +303,7 @@ export default function NotificationList() {
         }
       />
       <div ref={topRef} className="scroll-mt-24.25" />
-      {initialLoading && shouldShowLoadingIndicator && <LoadingBar />}
+      {(initialLoading || filtering) && shouldShowLoadingIndicator && <LoadingBar />}
       <PullToRefresh
         onRefresh={async () => {
           refresh()

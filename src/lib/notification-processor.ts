@@ -1,7 +1,7 @@
-import type { NostrEvent } from 'nostr-tools'
+import { matchFilters, type Filter, type NostrEvent } from 'nostr-tools'
 import type { TNotificationFilter } from '@/types'
 import { getEventAuthorPubkey } from './event-core'
-import { getNotificationFilterType } from './notification'
+import { getNotificationFilterType, getNotificationSubscriptionFilters } from './notification'
 import { verifyEvent } from './nostr-verifier'
 
 export type NotificationCursor = { pubkey: string; ids: string[] }
@@ -21,11 +21,13 @@ export type NotificationProcessorOptions = {
 
 /** One verified/filter/dedupe pipeline for foreground and service-owned JS runtimes. */
 export class NotificationProcessor {
+  private subscriptionFilters: Filter[]
   private seen: Set<string>
   private pending = new Set<string>()
   private stopped = false
   private writes: Promise<void> = Promise.resolve()
   constructor(private options: NotificationProcessorOptions) {
+    this.subscriptionFilters = getNotificationSubscriptionFilters(options.pubkey)
     this.seen = new Set(
       options.cursor?.pubkey === options.pubkey ? options.cursor.ids.slice(-4096) : []
     )
@@ -38,7 +40,7 @@ export class NotificationProcessor {
     if (
       !verifyEvent(event) ||
       getEventAuthorPubkey(event) === this.options.pubkey ||
-      !event.tags.some((tag) => tag[0] === 'p' && tag[1] === this.options.pubkey)
+      !matchFilters(this.subscriptionFilters, event)
     )
       return false
     const now = this.options.now?.() ?? Math.floor(Date.now() / 1000)
