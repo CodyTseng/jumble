@@ -45,7 +45,7 @@ class PostDraftService extends EventTarget {
 
   private map = new Map<string, TPostDraft>()
   private inflight = new Set<string>()
-  private preparing = new Map<string, PublishAttempt>()
+  private preparing = new Map<string, { attempt: PublishAttempt; originalOwner?: string }>()
   private initialized = false
   private initPromise: Promise<void> | null = null
 
@@ -96,7 +96,7 @@ class PostDraftService extends EventTarget {
   list(pubkey: string, status?: TPostDraftStatus): TPostDraft[] {
     const items: TPostDraft[] = []
     for (const d of this.map.values()) {
-      if (d.pubkey !== pubkey || this.preparing.has(d.id)) continue
+      if (this.visibleOwner(d) !== pubkey) continue
       if (status && d.status !== status) continue
       items.push(d)
     }
@@ -104,8 +104,20 @@ class PostDraftService extends EventTarget {
     return items
   }
 
+  private visibleOwner(draft: TPostDraft): string {
+    // Keep an in-progress send visible where it was started. An alternate
+    // author's failed record belongs to that author for signed-event retries.
+    return (
+      (draft.status === 'pending' && this.preparing.get(draft.id)?.originalOwner) || draft.pubkey
+    )
+  }
+
   get(id: string): TPostDraft | undefined {
     return this.map.get(id)
+  }
+
+  isSending(id: string): boolean {
+    return this.preparing.has(id) || this.map.get(id)?.status === 'pending'
   }
 
   /**
@@ -132,7 +144,7 @@ class PostDraftService extends EventTarget {
   countByStatus(pubkey: string): Record<TPostDraftStatus, number> {
     const counts: Record<TPostDraftStatus, number> = { draft: 0, pending: 0, failed: 0 }
     for (const d of this.map.values()) {
-      if (d.pubkey !== pubkey || this.preparing.has(d.id)) continue
+      if (this.visibleOwner(d) !== pubkey) continue
       counts[d.status]++
     }
     return counts
@@ -159,10 +171,10 @@ class PostDraftService extends EventTarget {
   async send(id: string, prepare: () => Promise<TSendInput>): Promise<void> {
     if (this.preparing.has(id) || this.inflight.has(id)) return
     const attempt = new PublishAttempt()
-    this.preparing.set(id, attempt)
+    this.preparing.set(id, { attempt, originalOwner: this.map.get(id)?.pubkey })
     this.emitChange()
     const release = () => {
-      if (this.preparing.get(id) !== attempt) return
+      if (this.preparing.get(id)?.attempt !== attempt) return
       this.preparing.delete(id)
       this.emitChange()
     }
@@ -332,7 +344,7 @@ class PostDraftService extends EventTarget {
   }
 
   async delete(id: string): Promise<void> {
-    if (this.inflight.has(id) || this.preparing.has(id)) return
+    if (this.inflight.has(id) || this.isSending(id)) return
     await indexedDb.deletePostDraft(id)
     this.map.delete(id)
     this.emitChange()

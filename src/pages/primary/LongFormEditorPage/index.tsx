@@ -107,6 +107,13 @@ function hasDraftContent(draft: TLongFormDraft) {
   )
 }
 
+function firstEditableDraft(pubkey: string, drafts: TLongFormDraft[]): TLongFormDraft {
+  return (
+    drafts.find((draft) => !longFormDraftService.isPublishing(pubkey, draft.identifier)) ??
+    createEmptyDraft()
+  )
+}
+
 function useAutoResizeTextarea(ref: RefObject<HTMLTextAreaElement | null>, value: string) {
   // Layout effect: resize before paint, otherwise the textarea renders one
   // frame at its stale height on every keystroke (visible as jitter).
@@ -147,6 +154,7 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
   const [loadedPubkey, setLoadedPubkey] = useState<string>()
   const [saveState, setSaveState] = useState<TSaveState>('saved')
   const [publishing, setPublishing] = useState(false)
+  const [canCancelPublish, setCanCancelPublish] = useState(false)
   const publishingAttempt = useRef<PublishAttempt | undefined>(undefined)
   const editorSession = useRef(0)
   const currentPubkey = useRef(pubkey)
@@ -231,9 +239,16 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
     }
     const savedDrafts = longFormDraftService.list(pubkey)
     setDrafts(savedDrafts)
-    setDraft(savedDrafts[0] ?? createEmptyDraft())
+    setDraft(firstEditableDraft(pubkey, savedDrafts))
     setLoadedPubkey(pubkey)
     setSaveState('saved')
+  }, [pubkey])
+
+  useEffect(() => {
+    if (!pubkey) return
+    const refreshDrafts = () => setDrafts(longFormDraftService.list(pubkey))
+    longFormDraftService.addEventListener('publish-change', refreshDrafts)
+    return () => longFormDraftService.removeEventListener('publish-change', refreshDrafts)
   }, [pubkey])
 
   useEffect(() => {
@@ -300,10 +315,12 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
 
   const persistCurrentDraft = useCallback(() => {
     if (!pubkey) return []
-    if (hasDraftContent(draft)) {
-      longFormDraftService.save(pubkey, { ...draft, updatedAt: Date.now() })
-    } else if (longFormDraftService.get(pubkey, draft.identifier) !== undefined) {
-      longFormDraftService.delete(pubkey, draft.identifier)
+    if (!longFormDraftService.isPublishing(pubkey, draft.identifier)) {
+      if (hasDraftContent(draft)) {
+        longFormDraftService.save(pubkey, { ...draft, updatedAt: Date.now() })
+      } else if (longFormDraftService.get(pubkey, draft.identifier) !== undefined) {
+        longFormDraftService.delete(pubkey, draft.identifier)
+      }
     }
     const savedDrafts = longFormDraftService.list(pubkey)
     setDrafts(savedDrafts)
@@ -344,7 +361,7 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
       const remainingDrafts = longFormDraftService.list(pubkey)
       setDrafts(remainingDrafts)
       if (draft.identifier === identifier) {
-        setDraft(remainingDrafts[0] ?? createEmptyDraft())
+        setDraft(firstEditableDraft(pubkey, remainingDrafts))
         setTagInput('')
         setTab('edit')
         setSaveState('saved')
@@ -452,6 +469,8 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
       return
     }
 
+    if (longFormDraftService.isPublishing(pubkey, draft.identifier)) return
+    longFormDraftService.save(pubkey, draft)
     const releaseDraft = longFormDraftService.reserveForPublish(pubkey, draft.identifier)
     if (!releaseDraft) return
     const session = editorSession.current
@@ -466,8 +485,11 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
         navigate('longFormEditor', { draftBoxRequest: { pubkey } })
       }
     }
+    const updateCancellation = () => setCanCancelPublish(attempt.canCancel)
     const release = () => {
       if (publishingAttempt.current === attempt) {
+        attempt.removeEventListener('change', updateCancellation)
+        setCanCancelPublish(false)
         releaseDraft()
         publishingAttempt.current = undefined
         setPublishing(false)
@@ -476,8 +498,9 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
 
     publishingAttempt.current = attempt
     setPublishing(true)
+    updateCancellation()
+    attempt.addEventListener('change', updateCancellation)
     setPublishSettingsOpen(false)
-    longFormDraftService.save(pubkey, draft)
     const promise = Promise.resolve()
       .then(async () => {
         await publish(
@@ -507,7 +530,7 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
         if (session !== editorSession.current) return
         const remainingDrafts = longFormDraftService.list(pubkey)
         setDrafts(remainingDrafts)
-        setDraft(remainingDrafts[0] ?? createEmptyDraft())
+        setDraft(firstEditableDraft(pubkey, remainingDrafts))
         if (isSecondaryEditor) pop()
       })
       .finally(release)
@@ -557,14 +580,13 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
         )}
         {saveState === 'saving' ? t('Saving...') : t('Draft saved')}
       </div>
-      {!editEvent && (
+      {(!editEvent || publishing) && (
         <Button
           type="button"
           variant="ghost"
           size={isSmallScreen ? 'icon' : 'sm'}
           className="shrink-0 rounded-full"
           title={t('Drafts')}
-          disabled={publishing}
           onClick={openDraftPicker}
         >
           <Files className="size-4" />
@@ -589,14 +611,26 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
           mentionsLoading={mentionsLoading}
         />
       )}
-      <Button
-        size="sm"
-        className="rounded-full px-4 font-semibold"
-        disabled={publishing || !draft.title.trim() || !draft.content.trim()}
-        onClick={() => setPublishSettingsOpen(true)}
-      >
-        {t('Publish')}
-      </Button>
+      {canCancelPublish ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="rounded-full px-4"
+          onClick={() => publishingAttempt.current?.cancel()}
+        >
+          {t('Cancel')}
+        </Button>
+      ) : (
+        <Button
+          size="sm"
+          className="rounded-full px-4 font-semibold"
+          disabled={publishing || !draft.title.trim() || !draft.content.trim()}
+          onClick={() => setPublishSettingsOpen(true)}
+        >
+          {t('Publish')}
+        </Button>
+      )}
     </div>
   )
 
@@ -852,6 +886,10 @@ const LongFormEditorPage = forwardRef(function LongFormEditorPage(
         open={draftPickerOpen}
         drafts={drafts}
         currentIdentifier={draft.identifier}
+        editorBusy={publishing}
+        isDraftSending={(identifier) =>
+          !!pubkey && longFormDraftService.isPublishing(pubkey, identifier)
+        }
         isSmallScreen={isSmallScreen}
         onOpenChange={setDraftPickerOpen}
         onNew={startNewDraft}
@@ -877,6 +915,8 @@ function LongFormDraftPicker({
   open,
   drafts,
   currentIdentifier,
+  editorBusy,
+  isDraftSending,
   isSmallScreen,
   onOpenChange,
   onNew,
@@ -886,6 +926,8 @@ function LongFormDraftPicker({
   open: boolean
   drafts: TLongFormDraft[]
   currentIdentifier: string
+  editorBusy: boolean
+  isDraftSending: (identifier: string) => boolean
   isSmallScreen: boolean
   onOpenChange: (open: boolean) => void
   onNew: () => void
@@ -901,7 +943,13 @@ function LongFormDraftPicker({
           {t('Drafts')}
           <span className="text-muted-foreground text-sm font-normal">({drafts.length})</span>
         </div>
-        <Button type="button" size="sm" className="gap-1.5 rounded-full" onClick={onNew}>
+        <Button
+          type="button"
+          size="sm"
+          className="gap-1.5 rounded-full"
+          disabled={editorBusy}
+          onClick={onNew}
+        >
           <Plus className="size-4" />
           {t('New article')}
         </Button>
@@ -921,15 +969,18 @@ function LongFormDraftPicker({
           <div className="divide-y">
             {drafts.map((item) => {
               const preview = item.summary.trim() || item.content.trim()
+              const sending = isDraftSending(item.identifier)
+              const canEdit = !sending && !editorBusy
               return (
                 <ClickableCard
                   key={item.identifier}
                   aria-current={item.identifier === currentIdentifier ? 'true' : undefined}
                   className={cn(
-                    'hover:bg-muted/40 flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors sm:px-6',
+                    'flex items-center gap-3 px-4 py-3 transition-colors sm:px-6',
+                    canEdit && 'hover:bg-muted/40 cursor-pointer',
                     item.identifier === currentIdentifier && 'bg-muted/50'
                   )}
-                  onClick={() => onSelect(item)}
+                  onClick={canEdit ? () => onSelect(item) : undefined}
                 >
                   <div className="min-w-0 flex-1">
                     <div dir="auto" className="truncate font-medium">
@@ -944,19 +995,23 @@ function LongFormDraftPicker({
                       </div>
                     )}
                     <div className="text-muted-foreground mt-1 text-xs">
-                      {t('Last edited')} {dayjs(item.updatedAt).format('YYYY-MM-DD HH:mm')}
+                      {sending
+                        ? t('Sending...')
+                        : `${t('Last edited')} ${dayjs(item.updatedAt).format('YYYY-MM-DD HH:mm')}`}
                     </div>
                   </div>
-                  <Button
-                    type="button"
-                    variant="ghost-destructive"
-                    size="icon"
-                    className="shrink-0"
-                    title={t('Delete')}
-                    onClick={() => onDelete(item.identifier)}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
+                  {canEdit && (
+                    <Button
+                      type="button"
+                      variant="ghost-destructive"
+                      size="icon"
+                      className="shrink-0"
+                      title={t('Delete')}
+                      onClick={() => onDelete(item.identifier)}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  )}
                 </ClickableCard>
               )
             })}

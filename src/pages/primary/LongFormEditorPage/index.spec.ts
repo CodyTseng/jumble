@@ -74,7 +74,13 @@ vi.mock('@/services/local-storage.service', () => ({
   default: { getAddClientTag: () => false, getDefaultMinPow: () => 12 }
 }))
 vi.mock('@/services/long-form-draft.service', () => ({
-  default: { delete: vi.fn(), list: () => [], save: vi.fn(), reserveForPublish: () => vi.fn() }
+  default: {
+    delete: vi.fn(),
+    list: () => [],
+    save: vi.fn(),
+    isPublishing: () => false,
+    reserveForPublish: () => vi.fn()
+  }
 }))
 vi.mock('@/lib/publish-toast', () => ({ showPublishToast: vi.fn() }))
 vi.mock('@/lib/draft-event', () => ({

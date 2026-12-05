@@ -34,11 +34,7 @@ export function showPublishToast({
               label: i18n.t('Cancel'),
               onClick: (event) => {
                 event.preventDefault()
-                if (!attempt.cancel()) return
-                cancelled = true
-                attempt.removeEventListener('change', loading)
-                toast.dismiss(id)
-                onCancel?.()
+                attempt.cancel()
               }
             }
           : undefined
@@ -46,15 +42,27 @@ export function showPublishToast({
     )
   }
 
+  const cancel = () => {
+    cancelled = true
+    cleanup()
+    toast.dismiss(id)
+    onCancel?.()
+  }
+  const cleanup = () => {
+    attempt?.removeEventListener('change', loading)
+    attempt?.removeEventListener('cancel', cancel)
+  }
+
   loading()
   attempt?.addEventListener('change', loading)
+  attempt?.addEventListener('cancel', cancel)
   void promise.then(
     () => {
-      attempt?.removeEventListener('change', loading)
+      cleanup()
       if (!cancelled) toast.success(success, { id, action: undefined, dismissible: true })
     },
     (error: unknown) => {
-      attempt?.removeEventListener('change', loading)
+      cleanup()
       if (cancelled) return
       toast.error(failure(error), {
         id,

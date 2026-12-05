@@ -180,13 +180,12 @@ describe('parallel post signing and relay lookup', () => {
     const { result, attempt } = send(draft)
     await vi.waitFor(() => expect(draft.signer.signEvent).toHaveBeenCalledOnce())
 
-    expect(postDraftService.list(draft.pubkey, 'draft').some((item) => item.id === draft.id)).toBe(
-      false
+    expect(postDraftService.list(draft.pubkey, 'draft')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: draft.id })])
     )
+    expect(postDraftService.isSending(draft.id)).toBe(true)
     expect(attempt.cancel()).toBe(true)
-    expect(postDraftService.list(draft.pubkey, 'draft').some((item) => item.id === draft.id)).toBe(
-      true
-    )
+    expect(postDraftService.isSending(draft.id)).toBe(false)
 
     finishSigning(signed)
     await result
@@ -196,6 +195,10 @@ describe('parallel post signing and relay lookup', () => {
 
   it('keeps sending once the signed event has entered the outbox', async () => {
     const draft = input('already-committed', 0)
+    const composingAccount = 'b'.repeat(64)
+    await postDraftService.saveDraft({ id: draft.id, pubkey: composingAccount } as Parameters<
+      typeof postDraftService.saveDraft
+    >[0])
     let finishPublishing!: () => void
     vi.mocked(client.publishEvent).mockReturnValue(
       new Promise((resolve) => {
@@ -206,6 +209,11 @@ describe('parallel post signing and relay lookup', () => {
 
     await vi.waitFor(() => expect(client.publishEvent).toHaveBeenCalledOnce())
     expect(attempt.cancel()).toBe(false)
+    expect(postDraftService.isSending(draft.id)).toBe(true)
+    expect(postDraftService.list(composingAccount, 'pending')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: draft.id })])
+    )
+    expect(postDraftService.list(draft.pubkey, 'pending')).toHaveLength(0)
 
     finishPublishing()
     await result

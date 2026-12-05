@@ -30,6 +30,7 @@ export class PublishAttempt extends EventTarget {
   cancel() {
     if (!this.canCancel) return false
     this.controller.abort()
+    this.dispatchEvent(new Event('cancel'))
     return true
   }
 

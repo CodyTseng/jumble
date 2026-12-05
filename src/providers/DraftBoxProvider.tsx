@@ -84,7 +84,17 @@ export function DraftBoxProvider({ children }: { children: React.ReactNode }) {
 
   const startEditingDraft = useCallback(
     (draft: TPostDraft) => {
-      closeBoxThen(() => setEditingDraft(draft))
+      if (postDraftService.isSending(draft.id)) return
+      closeBoxThen(() => {
+        const current = postDraftService.get(draft.id)
+        if (
+          current?.status === 'draft' &&
+          current.pubkey === currentPubkey.current &&
+          !postDraftService.isSending(draft.id)
+        ) {
+          setEditingDraft(current)
+        }
+      })
     },
     [closeBoxThen]
   )
