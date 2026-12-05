@@ -1,6 +1,6 @@
 import { SPECIAL_TRUST_SCORE_FILTER_ID } from '@/constants'
 import { useInfiniteScroll } from '@/hooks'
-import { useNotificationFilter } from '@/hooks/useNotificationFilter'
+import { useIsDirectNotification, useNotificationFilter } from '@/hooks/useNotificationFilter'
 import { prefersTouchInteraction } from '@/lib/device'
 import { getNotificationFilterType } from '@/lib/notification'
 import { cn } from '@/lib/utils'
@@ -34,7 +34,8 @@ export default function NotificationList() {
   const { getNotificationsSeenAt } = useNotification()
   const { notificationTabs } = useUserPreferences()
   const { hideIndirect } = useNotificationUserPreference()
-  const filterFn = useNotificationFilter(hideIndirect)
+  const filterFn = useNotificationFilter(false)
+  const checkDirect = useIsDirectNotification()
   const visibleTabs = useMemo(
     () => notificationTabs.filter((tab) => !tab.hidden),
     [notificationTabs]
@@ -42,7 +43,8 @@ export default function NotificationList() {
   const [notificationType, setNotificationType] = useState(visibleTabs[0].id)
   const [customizeOpen, setCustomizeOpen] = useState(false)
   const [lastReadTime, setLastReadTime] = useState(0)
-  const [filteredEvents, setFilteredEvents] = useState<NostrEvent[]>([])
+  const [filteredEvents, setFilteredEvents] = useState<{ event: NostrEvent; direct: boolean }[]>([])
+  const [filtering, setFiltering] = useState(false)
   const [initialLoading, setInitialLoading] = useState(notificationService.getInitialLoading())
   const prefersTouch = useMemo(() => prefersTouchInteraction(), [])
   const topRef = useRef<HTMLDivElement | null>(null)
@@ -80,39 +82,100 @@ export default function NotificationList() {
   useEffect(() => {
     if (!pubkey) {
       setFilteredEvents([])
+      setFiltering(false)
       return
     }
 
-    let cancelled = false
-    const cache = new Map<string, boolean>()
+    let revision = 0
+    const cache = new Map<
+      string,
+      {
+        eligible: Promise<boolean>
+        eligibleResult?: boolean
+        direct?: Promise<boolean | undefined>
+        directResult?: boolean
+      }
+    >()
+    setFilteredEvents([])
 
     const recompute = async () => {
-      const events = notificationService.getEvents()
-      const seenIds = new Set<string>()
-      const passed: NostrEvent[] = []
-      for (const evt of events) {
-        if (seenIds.has(evt.id)) continue
-        seenIds.add(evt.id)
-        let ok = cache.get(evt.id)
-        if (ok === undefined) {
-          ok = await filterFn(evt)
-          if (cancelled) return
-          cache.set(evt.id, ok)
-        }
-        if (ok) passed.push(evt)
+      const currentRevision = ++revision
+      setFiltering(true)
+      const events = [
+        ...new Map(notificationService.getEvents().map((event) => [event.id, event])).values()
+      ]
+      const passed = new Map<string, boolean>()
+      for (const event of events) {
+        const checks = cache.get(event.id)
+        if (checks?.eligibleResult) passed.set(event.id, checks.directResult ?? false)
       }
-      if (!cancelled) {
-        setFilteredEvents(passed)
+      let updateQueued = false
+
+      const publish = () => {
+        if (updateQueued) return
+        updateQueued = true
+        queueMicrotask(() => {
+          updateQueued = false
+          if (currentRevision !== revision) return
+          setFilteredEvents(
+            events.flatMap((event) => {
+              const direct = passed.get(event.id)
+              return direct === undefined ? [] : [{ event, direct }]
+            })
+          )
+        })
       }
+
+      // Restore every cached row before a pending lookup can hold up a later batch.
+      publish()
+
+      // Look up authors in batches even when indirect notifications are visible.
+      // Publish each accepted event as soon as its available checks finish.
+      for (let offset = 0; offset < events.length; offset += SHOW_COUNT) {
+        const batch = events.slice(offset, offset + SHOW_COUNT)
+        await Promise.all(
+          batch.map(async (event) => {
+            let checks = cache.get(event.id)
+            if (!checks) {
+              checks = { eligible: filterFn(event).catch(() => false) }
+              cache.set(event.id, checks)
+            }
+            checks.eligibleResult ??= await checks.eligible
+            if (!checks.eligibleResult || currentRevision !== revision) return
+            passed.set(event.id, checks.directResult ?? false)
+            publish()
+            if (checks.directResult !== undefined) return
+
+            const pending = (checks.direct ??= checkDirect(event).catch(() => undefined))
+            const direct = await pending
+            if (checks.direct === pending) checks.directResult = direct
+            if (direct && currentRevision === revision) {
+              passed.set(event.id, true)
+              publish()
+            }
+          })
+        )
+        if (currentRevision !== revision) return
+      }
+      publish()
+      setFiltering(false)
     }
 
     recompute()
     const unsub = notificationService.onDataChanged(recompute)
+    const unsubLoading = notificationService.onLoadingChanged((loading) => {
+      if (!loading) return
+      revision++
+      for (const checks of cache.values()) {
+        if (checks.directResult === undefined) checks.direct = undefined
+      }
+    })
     return () => {
-      cancelled = true
+      revision++
       unsub()
+      unsubLoading()
     }
-  }, [pubkey, filterFn])
+  }, [pubkey, filterFn, checkDirect])
 
   const handleLoadMore = useCallback(async () => {
     return notificationService.loadMore(LOAD_MORE_LIMIT)
@@ -120,17 +183,18 @@ export default function NotificationList() {
 
   const notifications = useMemo(() => {
     const enabledFilters = new Set(selectedTab.filters)
-    return filteredEvents.filter((event) => {
+    return filteredEvents.flatMap(({ event, direct }) => {
+      if (hideIndirect && !direct) return []
       const filter = getNotificationFilterType(event, pubkey)
-      return filter !== null && enabledFilters.has(filter)
+      return filter !== null && enabledFilters.has(filter) ? [event] : []
     })
-  }, [filteredEvents, selectedTab, pubkey])
+  }, [filteredEvents, hideIndirect, selectedTab, pubkey])
 
   const { visibleItems, shouldShowLoadingIndicator, bottomRef, setShowCount } = useInfiniteScroll({
     items: notifications,
     showCount: SHOW_COUNT,
     onLoadMore: handleLoadMore,
-    initialLoading
+    initialLoading: initialLoading || filtering
   })
 
   const groupedNotifications = useMemo(() => groupNotifications(visibleItems), [visibleItems])
@@ -177,7 +241,7 @@ export default function NotificationList() {
         }
       />
       <div ref={topRef} className="scroll-mt-24.25" />
-      {initialLoading && shouldShowLoadingIndicator && <LoadingBar />}
+      {(initialLoading || filtering) && shouldShowLoadingIndicator && <LoadingBar />}
       <PullToRefresh
         onRefresh={async () => {
           refresh()

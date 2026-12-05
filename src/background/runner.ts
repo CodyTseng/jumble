@@ -1,7 +1,8 @@
-import type { NostrEvent } from 'nostr-tools'
+import { kinds, nip19, type Filter, type NostrEvent } from 'nostr-tools'
 import type { TNotificationFilter } from '@/types'
 import { isLocalNetworkUrl, normalizeUrl } from '@/lib/url'
 import { SmartPool } from '@/lib/smart-pool'
+import { subscribeRelays } from '@/lib/relay-subscription'
 import {
   getNotificationSubscriptionFilters,
   isForMutedNote,
@@ -50,6 +51,7 @@ export class BackgroundNotificationRunner {
   private subscribed = new Set<string>()
   private stopped = false
   private retry = new Map<string, ReturnType<typeof setTimeout>>()
+  private targets = new BoundedMap<string, Promise<NostrEvent | undefined>>({ maxSize: 1000 })
   private scores = new BoundedMap<string, Promise<number | null>>({ maxSize: 1000 })
   constructor(
     private config: BackgroundNotificationConfig,
@@ -77,6 +79,7 @@ export class BackgroundNotificationRunner {
           pubkey: config.pubkey,
           mutePubkeySet: muted,
           hideIndirect: config.hideIndirect,
+          fetchTarget: (id) => this.fetchTarget(id),
           hideContentMentioningMutedUsers: config.hideMutedMentions,
           meetsMinTrustScore: (key) =>
             meetsTrustScore(key, config.pubkey, config.minTrustScore, trusted, async (key) => {
@@ -101,6 +104,50 @@ export class BackgroundNotificationRunner {
       }
     })
   }
+  private async fetchTarget(id: string): Promise<NostrEvent | undefined> {
+    const cached = this.targets.get(id)
+    if (cached) return cached
+    if (this.stopped) return
+
+    let reference: ReturnType<typeof nip19.decode>
+    try {
+      reference = nip19.decode(id)
+    } catch {
+      return
+    }
+    let filter: Filter
+    if (reference.type === 'nevent') {
+      filter = { ids: [reference.data.id], limit: 1 }
+    } else if (reference.type === 'naddr') {
+      const { kind, pubkey, identifier } = reference.data
+      filter = { kinds: [kind], authors: [pubkey], limit: 1 }
+      if (kinds.isAddressableKind(kind)) filter['#d'] = [identifier]
+    } else {
+      return
+    }
+
+    const pending = new Promise<NostrEvent | undefined>((resolve) => {
+      const finish = (event?: NostrEvent) => {
+        subscription.close()
+        this.closers.delete(cancel)
+        resolve(event)
+      }
+      const cancel = { close: () => finish() }
+      const subscription = subscribeRelays(this.pool, this.config.relays, [filter], {
+        onevent: finish,
+        oneose: (complete) => {
+          if (complete) finish()
+        }
+      })
+      this.closers.add(cancel)
+    })
+    this.targets.set(id, pending)
+    void pending.then((event) => {
+      if (!event && this.targets.get(id) === pending) this.targets.delete(id)
+    })
+    return pending
+  }
+
   async start() {
     this.pool.setNetworkOnline(this.ports.isOnline())
     await Promise.all(this.config.relays.map((url) => this.subscribe(url)))

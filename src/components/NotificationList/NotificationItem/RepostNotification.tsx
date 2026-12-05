@@ -1,9 +1,7 @@
-import { getEventAuthorPubkey } from '@/lib/event'
-import { useNostr } from '@/providers/NostrProvider'
-import { useNotificationUserPreference } from '@/providers/NotificationUserPreferenceProvider'
+import { getRepostedNotificationEvent } from '@/lib/notification'
 import client from '@/services/client.service'
 import { Repeat } from 'lucide-react'
-import { Event, validateEvent } from 'nostr-tools'
+import { Event } from 'nostr-tools'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Notification from './Notification'
@@ -18,23 +16,12 @@ export function RepostNotification({
   onVisibilityChange?: (isVisible: boolean) => void
 }) {
   const { t } = useTranslation()
-  const { pubkey } = useNostr()
-  const { hideIndirect } = useNotificationUserPreference()
   const event = useMemo(() => {
-    try {
-      const event = JSON.parse(notification.content) as Event
-      const isValid = validateEvent(event)
-      if (!isValid) return null
-      client.addEventToCache(event)
-      return event
-    } catch {
-      return null
-    }
-  }, [notification.content])
+    const target = getRepostedNotificationEvent(notification)
+    if (target) client.addEventToCache(target)
+    return target
+  }, [notification])
   if (!event) return null
-  if (hideIndirect && getEventAuthorPubkey(event) !== pubkey) {
-    return null
-  }
 
   return (
     <Notification

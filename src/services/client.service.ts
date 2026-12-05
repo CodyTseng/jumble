@@ -1002,10 +1002,8 @@ class ClientService extends EventTarget {
         return indexedDbCache
       }
     } else if (eventId) {
-      const cache = this.eventCacheMap.get(eventId)
-      if (cache) {
-        return cache
-      }
+      const cachedEvent = await this.eventCacheMap.get(eventId)
+      if (cachedEvent) return cachedEvent
 
       const cacheFromIndexedDb = await indexedDb.getEventById(eventId)
       if (cacheFromIndexedDb) {
@@ -1014,7 +1012,12 @@ class ClientService extends EventTarget {
         return cacheFromIndexedDb.event
       }
     }
-    return this.eventDataLoader.load(id)
+    const pending = this.eventDataLoader.load(id)
+    const cached = this.eventCacheMap.get(id)
+    const event = await pending
+    // Keep successful lookups and let callers retry a target that was unavailable.
+    if (!event && this.eventCacheMap.get(id) === cached) this.eventDataLoader.clear(id)
+    return event
   }
 
   addEventToCache(event: NEvent) {

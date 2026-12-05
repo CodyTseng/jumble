@@ -228,3 +228,81 @@ it.each([false, true, undefined])(
     }
   }
 )
+
+it('looks up reply and reaction targets before showing direct-only notifications', async () => {
+  const created_at = Math.floor(Date.now() / 1000)
+  const own = finalizeEvent(
+    { kind: kinds.ShortTextNote, created_at, tags: [], content: 'My note' },
+    new Uint8Array(32).fill(8)
+  )
+  const otherKey = new Uint8Array(32).fill(9)
+  const other = finalizeEvent(
+    { kind: kinds.ShortTextNote, created_at, tags: [], content: 'Other note' },
+    otherKey
+  )
+  function interaction(kind: number, target: NostrEvent) {
+    return finalizeEvent(
+      {
+        kind,
+        created_at,
+        tags: [
+          ['e', target.id, '', kind === kinds.ShortTextNote ? 'reply' : ''],
+          ['p', own.pubkey]
+        ],
+        content: kind === kinds.Reaction ? '+' : 'Reply'
+      },
+      otherKey
+    )
+  }
+  const directReply = interaction(kinds.ShortTextNote, own)
+  const indirectReply = interaction(kinds.ShortTextNote, other)
+  const directReaction = interaction(kinds.Reaction, own)
+  const indirectReaction = interaction(kinds.Reaction, other)
+  FakeWebSocket.events = [directReply, indirectReply, directReaction, indirectReaction, own, other]
+  const ports: BackgroundPorts = {
+    websocket: FakeWebSocket as unknown as typeof WebSocket,
+    fetchJson: vi.fn(),
+    saveCursor: vi.fn(),
+    notify: vi.fn(),
+    isForeground: () => false,
+    isOnline: () => true,
+    status: vi.fn(),
+    error: vi.fn()
+  }
+  const runner = new BackgroundNotificationRunner(
+    {
+      pubkey: own.pubkey,
+      relays: ['wss://public.example/'],
+      enabledAt: created_at,
+      filters: ['likes', 'replies'],
+      descriptions: {},
+      hideIndirect: true,
+      muted: [],
+      trusted: [],
+      minTrustScore: 0,
+      hideMutedMentions: false,
+      zapIssuer: ''
+    },
+    ports
+  )
+  try {
+    await runner.start()
+    await vi.waitFor(() =>
+      expect(
+        vi
+          .mocked(ports.notify)
+          .mock.calls.map(([id]) => id)
+          .sort()
+      ).toEqual([directReply.id, directReaction.id].sort())
+    )
+    expect(FakeWebSocket.requests.flat().filter(({ ids }) => ids)).toEqual(
+      expect.arrayContaining([
+        { ids: [own.id], limit: 1 },
+        { ids: [other.id], limit: 1 }
+      ])
+    )
+    expect(ports.error).not.toHaveBeenCalled()
+  } finally {
+    runner.stop()
+  }
+})

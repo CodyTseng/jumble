@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 
 import { ExtendedKind } from '@/constants'
-import { matchFilter, type Event, type Filter } from 'nostr-tools'
+import { matchFilter, nip19, type Event, type Filter } from 'nostr-tools'
 import { afterEach, expect, it, vi } from 'vitest'
 import client from './client.service'
 
 vi.mock('./indexed-db.service', () => ({
-  default: { iterateProfileEvents: vi.fn().mockResolvedValue(undefined) }
+  default: {
+    getEventById: vi.fn().mockResolvedValue(undefined),
+    iterateProfileEvents: vi.fn().mockResolvedValue(undefined),
+    putEvents: vi.fn()
+  }
 }))
 
 vi.mock('./relay-observation.service', () => ({
@@ -111,3 +115,26 @@ it.each([true, false])(
     }
   }
 )
+
+it('retries a missing notification target and keeps the event once found', async () => {
+  const target: Event = {
+    id: 'a'.repeat(64),
+    pubkey: 'b'.repeat(64),
+    kind: 1,
+    created_at: 10,
+    tags: [],
+    content: 'Target',
+    sig: ''
+  }
+  const owner = client as unknown as { _fetchEvent: (id: string) => Promise<Event | undefined> }
+  const fetch = vi
+    .spyOn(owner, '_fetchEvent')
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValue(target)
+  const id = nip19.neventEncode({ id: target.id })
+
+  await expect(client.fetchEvent(id)).resolves.toBeUndefined()
+  await expect(client.fetchEvent(id)).resolves.toEqual(target)
+  await expect(client.fetchEvent(id)).resolves.toEqual(target)
+  expect(fetch).toHaveBeenCalledTimes(2)
+})

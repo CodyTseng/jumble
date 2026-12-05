@@ -1,14 +1,15 @@
 import { ExtendedKind, SUPPORTED_KINDS } from '@/constants'
 import { TNotificationFilter } from '@/types'
-import { kinds, type Filter, type NostrEvent } from 'nostr-tools'
+import { kinds, validateEvent, type Filter, type NostrEvent } from 'nostr-tools'
 import {
   getEmbeddedPubkeys,
   getEventAuthorPubkey,
   getEventKey,
   getParentStuff,
+  getParentTag,
   isMentioningMutedUsers
 } from './event-core'
-import { tagNameEquals } from './tag'
+import { generateBech32IdFromATag, generateBech32IdFromETag, tagNameEquals } from './tag'
 
 export const NOTIFICATION_KINDS = [
   kinds.ShortTextNote,
@@ -30,12 +31,31 @@ export function getNotificationSubscriptionFilters(pubkey: string): Filter[] {
   ]
 }
 
-export function isIndirectCommentNotification(event: NostrEvent, pubkey: string): boolean {
+function isDirectComment(event: NostrEvent, pubkey: string) {
   return (
-    event.kind === ExtendedKind.COMMENT &&
-    event.tags.findLast(tagNameEquals('p'))?.[1] !== pubkey &&
-    !getEmbeddedPubkeys(event).includes(pubkey)
+    event.tags.findLast(tagNameEquals('p'))?.[1] === pubkey ||
+    getEmbeddedPubkeys(event).includes(pubkey)
   )
+}
+
+export function isIndirectCommentNotification(event: NostrEvent, pubkey: string): boolean {
+  return event.kind === ExtendedKind.COMMENT && !isDirectComment(event, pubkey)
+}
+
+export function getReactionTargetId(event: NostrEvent): string | undefined {
+  const address = event.tags.findLast(tagNameEquals('a'))
+  if (address) return generateBech32IdFromATag(address)
+  const reference = event.tags.findLast(tagNameEquals('e'))
+  return reference ? generateBech32IdFromETag(reference) : undefined
+}
+
+export function getRepostedNotificationEvent(event: NostrEvent): NostrEvent | undefined {
+  try {
+    const target = JSON.parse(event.content) as NostrEvent
+    return target && validateEvent(target) ? target : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export function getNotificationFilterType(
@@ -65,6 +85,45 @@ export function getNotificationFilterType(
   return event.kind === kinds.ShortTextNote ? 'quotes' : 'replies'
 }
 
+type FetchNotificationTarget = (id: string) => Promise<NostrEvent | undefined>
+
+export async function isDirectNotification(
+  event: NostrEvent,
+  pubkey: string,
+  fetchTarget?: FetchNotificationTarget
+): Promise<boolean | undefined> {
+  switch (event.kind) {
+    case ExtendedKind.COMMENT:
+    case ExtendedKind.VOICE_COMMENT:
+      return isDirectComment(event, pubkey)
+    case kinds.Repost:
+    case kinds.GenericRepost: {
+      const target = getRepostedNotificationEvent(event)
+      return Boolean(target && getEventAuthorPubkey(target) === pubkey)
+    }
+    case kinds.Reaction: {
+      const id = getReactionTargetId(event)
+      if (!id) return false
+      const target = await fetchTarget?.(id)
+      return target && getEventAuthorPubkey(target) === pubkey
+    }
+    case kinds.ShortTextNote: {
+      if (getEmbeddedPubkeys(event).includes(pubkey)) return true
+      const parent = getParentTag(event)
+      if (parent?.type === 'a') return parent.tag[1]?.split(':')[1] === pubkey
+      if (parent?.type !== 'e') return false
+      const parentPubkey = parent.tag[4]
+      if (parentPubkey) return parentPubkey === pubkey
+      const id = generateBech32IdFromETag(parent.tag)
+      if (!id) return false
+      const target = await fetchTarget?.(id)
+      return target && target.pubkey === pubkey
+    }
+    default:
+      return true
+  }
+}
+
 const mutedNoteReferenceTags = new Set(['e', 'E', 'a', 'A', 'q'])
 
 export function isForMutedNote(event: NostrEvent, mutedNoteKeys: ReadonlySet<string>): boolean {
@@ -82,6 +141,7 @@ export async function notificationFilter(
     mutePubkeySet,
     mutedNoteKeys,
     hideIndirect,
+    fetchTarget,
     hideContentMentioningMutedUsers,
     meetsMinTrustScore,
     validateZapReceipt
@@ -90,13 +150,13 @@ export async function notificationFilter(
     mutePubkeySet: Set<string>
     mutedNoteKeys?: ReadonlySet<string>
     hideIndirect?: boolean
+    fetchTarget?: FetchNotificationTarget
     hideContentMentioningMutedUsers?: boolean
     meetsMinTrustScore: (pubkey: string) => Promise<boolean>
     validateZapReceipt: (event: NostrEvent) => Promise<boolean>
   }
 ): Promise<boolean> {
   if (mutedNoteKeys && isForMutedNote(event, mutedNoteKeys)) return false
-  if (hideIndirect && pubkey && isIndirectCommentNotification(event, pubkey)) return false
 
   // Zap receipts must be validated before trusting their embedded sender data.
   // Keeping this in the shared filter makes the list, unread badge/count and
@@ -127,5 +187,7 @@ export async function notificationFilter(
     if (!Number.isInteger(targetKind) || !SUPPORTED_KINDS.includes(targetKind)) return false
   }
 
-  return true
+  return (
+    !hideIndirect || !pubkey || (await isDirectNotification(event, pubkey, fetchTarget)) === true
+  )
 }
