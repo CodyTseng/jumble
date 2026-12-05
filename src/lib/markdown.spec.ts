@@ -31,3 +31,9 @@ describe('transformMarkdownUrl', () => {
     )
   })
 })
+
+it('preserves valid Blossom references for dedicated renderers', () => {
+  const url = `blossom:${'a'.repeat(64)}.png?xs=cdn.example.org`
+  expect(transformMarkdownUrl(url)).toBe(url)
+  expect(transformMarkdownUrl('blossom:invalid')).toBe('')
+})

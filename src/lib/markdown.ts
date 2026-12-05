@@ -1,3 +1,4 @@
+import { BLOSSOM_URI_TOKEN, parseBlossomUri } from './blossom-uri'
 import { nip19 } from 'nostr-tools'
 import { defaultUrlTransform } from 'react-markdown'
 
@@ -8,6 +9,7 @@ const SUPPORTED_NOSTR_LINK_TYPES = new Set(['npub', 'nprofile', 'note', 'nevent'
  * protocol filtering for every other URL.
  */
 export function transformMarkdownUrl(url: string): string {
+  if (parseBlossomUri(url)) return url
   if (!url.startsWith('nostr:')) return defaultUrlTransform(url)
 
   const bech32Id = url.slice('nostr:'.length)
@@ -27,6 +29,7 @@ export function containsMarkdown(content: string): boolean {
   // Replace URLs and nostr: references with placeholders to avoid false positives
   // while preserving surrounding markdown structure like [text](url)
   const cleaned = content
+    .replace(BLOSSOM_URI_TOKEN, 'URL')
     .replace(/https?:\/\/[^\s)>\]]+/g, 'URL')
     .replace(/nostr:[a-z0-9]+/g, 'NOSTR')
 
