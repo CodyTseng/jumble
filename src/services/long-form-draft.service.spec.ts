@@ -68,6 +68,25 @@ describe('LongFormDraftService', () => {
     expect(longFormDraftService.list('alice')).toEqual([newer, older])
   })
 
+  it('keeps a reserved article in the draft list until it is deleted after sending', () => {
+    const draft = createDraft('in-progress', 1)
+    longFormDraftService.save('alice', draft)
+    const release = longFormDraftService.reserveForPublish('alice', draft.identifier)!
+
+    try {
+      expect(longFormDraftService.list('alice')).toEqual([draft])
+      expect(longFormDraftService.isPublishing('alice', draft.identifier)).toBe(true)
+      expect(longFormDraftService.reserveForPublish('alice', draft.identifier)).toBeUndefined()
+    } finally {
+      release()
+    }
+    expect(longFormDraftService.list('alice')).toEqual([draft])
+    expect(longFormDraftService.isPublishing('alice', draft.identifier)).toBe(false)
+
+    longFormDraftService.delete('alice', draft.identifier)
+    expect(longFormDraftService.list('alice')).toEqual([])
+  })
+
   it('updates and deletes only the matching draft', () => {
     const first = createDraft('first', 1)
     const second = createDraft('second', 2)

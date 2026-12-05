@@ -4,6 +4,7 @@ import { Provider } from 'jotai'
 import { act, createElement, useState } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import type { Editor } from '@tiptap/react'
+import type { TPostDraftUnsigned } from '@/types/post-draft'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import NewPost from '@/components/NewPost'
 import SidebarPostButton from '@/components/Sidebar/PostButton'
@@ -13,6 +14,7 @@ import PostEditor from './index'
 const harness = vi.hoisted(() => ({
   small: false,
   editor: null as Editor | null,
+  highlightedText: undefined as string | undefined,
   mounts: 0,
   unmounts: 0
 }))
@@ -37,19 +39,22 @@ vi.mock('./DraftsButton', () => ({ default: () => null }))
 // Keep the real modal, portal, scroll area and TipTap instance. Isolate network,
 // account and publishing concerns with a small stateful editor body.
 vi.mock('./PostContent', async () => {
-  const { createElement, forwardRef, useEffect, useImperativeHandle, useState } = await import(
-    'react'
-  )
+  const { createElement, forwardRef, useEffect, useImperativeHandle, useState } =
+    await import('react')
   const { EditorContent, useEditor } = await import('@tiptap/react')
   const { default: Document } = await import('@tiptap/extension-document')
   const { default: Paragraph } = await import('@tiptap/extension-paragraph')
   const { default: Text } = await import('@tiptap/extension-text')
   const { UndoRedo } = await import('@tiptap/extensions')
   return {
-    default: forwardRef(function EditorBody(_, ref) {
+    default: forwardRef(function EditorBody(
+      { highlightedText }: { highlightedText?: string },
+      ref
+    ) {
       const editor = useEditor({ extensions: [Document, Paragraph, Text, UndoRedo] })
       const [options, setOptions] = useState(false)
       harness.editor = editor
+      harness.highlightedText = highlightedText
       useImperativeHandle(ref, () => ({
         isDirty: () => !!editor?.getText(),
         hasPersistedDraft: () => false,
@@ -91,6 +96,7 @@ beforeEach(() => {
   )
   harness.small = false
   harness.editor = null
+  harness.highlightedText = undefined
   harness.mounts = 0
   harness.unmounts = 0
   container = document.createElement('div')
@@ -208,6 +214,23 @@ describe('post editor across responsive layout changes', () => {
       clock.mockRestore()
     }
   )
+
+  it('restores the selected text when reopening a highlight from the draft box', async () => {
+    const selectedText = 'A passage saved without a comment'
+    const initialDraft = {
+      id: 'saved-highlight',
+      status: 'draft',
+      highlightedText: selectedText,
+      text: ''
+    } as TPostDraftUnsigned
+
+    await act(() =>
+      root.render(createElement(PostEditor, { open: true, setOpen: vi.fn(), initialDraft }))
+    )
+
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Create Highlight')
+    expect(harness.highlightedText).toBe(selectedText)
+  })
 
   it.each([false, true])(
     'preserves the open editor, selection and undo history (initial mobile: %s)',

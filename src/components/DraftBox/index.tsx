@@ -48,7 +48,14 @@ export default function DraftBox() {
     if (open) setTab(activeTab)
   }, [open, activeTab])
 
-  const filtered = useMemo(() => drafts.filter((d) => d.status === tab), [drafts, tab])
+  const visibleDraftCount = counts.draft + counts.pending
+  const filtered = useMemo(
+    () =>
+      drafts.filter((draft) =>
+        tab === 'draft' ? draft.status !== 'failed' : draft.status === tab
+      ),
+    [drafts, tab]
+  )
 
   const backButton = canGoBack ? (
     <Button
@@ -70,8 +77,8 @@ export default function DraftBox() {
           <TabsList className="h-auto gap-1 bg-transparent p-0">
             <TabsTrigger value="draft" className={triggerClass}>
               {t('Drafts')}
-              {counts.draft > 0 && (
-                <span className="ms-1.5 text-xs tabular-nums opacity-70">{counts.draft}</span>
+              {visibleDraftCount > 0 && (
+                <span className="ms-1.5 text-xs tabular-nums opacity-70">{visibleDraftCount}</span>
               )}
             </TabsTrigger>
             <TabsTrigger value="failed" className={triggerClass}>
@@ -123,6 +130,7 @@ function DraftItem({ draft, onEdit }: { draft: TPostDraft; onEdit: () => void })
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [errorExpanded, setErrorExpanded] = useState(false)
+  const sending = postDraftService.isSending(draft.id)
 
   const handleDelete = async () => {
     await postDraftService.delete(draft.id)
@@ -206,12 +214,17 @@ function DraftItem({ draft, onEdit }: { draft: TPostDraft; onEdit: () => void })
 
   return (
     <div
-      className="group hover:bg-muted/40 flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors sm:px-6"
-      onClick={onEdit}
-      role="button"
+      className={cn(
+        'group flex items-center gap-3 px-4 py-3 transition-colors sm:px-6',
+        !sending && 'hover:bg-muted/40 cursor-pointer'
+      )}
+      onClick={sending ? undefined : onEdit}
+      role={sending ? undefined : 'button'}
     >
       <div className="min-w-0 flex-1">
-        <div className="text-muted-foreground text-sm">{dayjs(draft.updatedAt).fromNow()}</div>
+        <div className="text-muted-foreground text-sm">
+          {sending ? t('Sending...') : dayjs(draft.updatedAt).fromNow()}
+        </div>
 
         {parentEvent ? (
           <div className="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-sm">
@@ -240,20 +253,22 @@ function DraftItem({ draft, onEdit }: { draft: TPostDraft; onEdit: () => void })
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-0.5 self-center">
-        <Button
-          type="button"
-          variant="ghost-destructive"
-          size="icon"
-          title={t('Delete')}
-          onClick={(e) => {
-            e.stopPropagation()
-            handleDelete()
-          }}
-        >
-          <Trash2 />
-        </Button>
-      </div>
+      {!sending && (
+        <div className="flex shrink-0 items-center gap-0.5 self-center">
+          <Button
+            type="button"
+            variant="ghost-destructive"
+            size="icon"
+            title={t('Delete')}
+            onClick={(e) => {
+              e.stopPropagation()
+              handleDelete()
+            }}
+          >
+            <Trash2 />
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
