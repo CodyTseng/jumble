@@ -8,6 +8,19 @@ type TStoredDraftMap = Record<string, TLongFormDraft[] | TLongFormDraft>
 type TDraftMap = Record<string, TLongFormDraft[]>
 
 class LongFormDraftService {
+  private publishing = new Set<string>()
+
+  reserveForPublish(pubkey: string, identifier: string): (() => void) | undefined {
+    const key = JSON.stringify([pubkey, identifier])
+    if (this.publishing.has(key)) return
+    this.publishing.add(key)
+    return () => this.publishing.delete(key)
+  }
+
+  isPublishing(pubkey: string, identifier: string): boolean {
+    return this.publishing.has(JSON.stringify([pubkey, identifier]))
+  }
+
   startEditing(event: Event): TLongFormDraft {
     const articleDraft = createLongFormDraftFromEvent(event)
     const savedDraft = this.get(event.pubkey, articleDraft.identifier)
@@ -35,7 +48,9 @@ class LongFormDraftService {
   }
 
   list(pubkey: string): TLongFormDraft[] {
-    return [...(this.read()[pubkey] ?? [])].sort((a, b) => b.updatedAt - a.updatedAt)
+    return (this.read()[pubkey] ?? [])
+      .filter((draft) => !this.isPublishing(pubkey, draft.identifier))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
   }
 
   get(pubkey: string, identifier: string): TLongFormDraft | undefined {

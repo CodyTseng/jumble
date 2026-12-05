@@ -1,6 +1,7 @@
 import { deleteDraftEventCache } from '@/lib/draft-event'
 import { formatError } from '@/lib/error'
 import { minePow } from '@/lib/event'
+import { PublishAttempt } from '@/lib/publish-attempt'
 import client from '@/services/client.service'
 import indexedDb from '@/services/indexed-db.service'
 import threadService from '@/services/thread.service'
@@ -44,7 +45,7 @@ class PostDraftService extends EventTarget {
 
   private map = new Map<string, TPostDraft>()
   private inflight = new Set<string>()
-  private miningDifficulties = new Map<string, number>()
+  private preparing = new Map<string, PublishAttempt>()
   private initialized = false
   private initPromise: Promise<void> | null = null
 
@@ -95,7 +96,7 @@ class PostDraftService extends EventTarget {
   list(pubkey: string, status?: TPostDraftStatus): TPostDraft[] {
     const items: TPostDraft[] = []
     for (const d of this.map.values()) {
-      if (d.pubkey !== pubkey) continue
+      if (d.pubkey !== pubkey || this.preparing.has(d.id)) continue
       if (status && d.status !== status) continue
       items.push(d)
     }
@@ -105,19 +106,6 @@ class PostDraftService extends EventTarget {
 
   get(id: string): TPostDraft | undefined {
     return this.map.get(id)
-  }
-
-  getMiningDifficulty(id: string): number | undefined {
-    return this.miningDifficulties.get(id)
-  }
-
-  private setMiningDifficulty(id: string, difficulty?: number): void {
-    if (difficulty === undefined) {
-      this.miningDifficulties.delete(id)
-    } else {
-      this.miningDifficulties.set(id, difficulty)
-    }
-    this.dispatchEvent(new CustomEvent('publish-progress', { detail: { id } }))
   }
 
   /**
@@ -131,7 +119,7 @@ class PostDraftService extends EventTarget {
     const parentId = typeof parentStuff === 'string' ? undefined : parentStuff.id
     const parentCoordinate = typeof parentStuff === 'string' ? parentStuff : undefined
     for (const d of this.map.values()) {
-      if (d.pubkey !== pubkey || d.status !== 'draft') continue
+      if (d.pubkey !== pubkey || d.status !== 'draft' || this.preparing.has(d.id)) continue
       const u = d as TPostDraftUnsigned
       // A highlight draft isn't a plain reply — don't resume it as one.
       if (u.highlightedText) continue
@@ -144,7 +132,7 @@ class PostDraftService extends EventTarget {
   countByStatus(pubkey: string): Record<TPostDraftStatus, number> {
     const counts: Record<TPostDraftStatus, number> = { draft: 0, pending: 0, failed: 0 }
     for (const d of this.map.values()) {
-      if (d.pubkey !== pubkey) continue
+      if (d.pubkey !== pubkey || this.preparing.has(d.id)) continue
       counts[d.status]++
     }
     return counts
@@ -167,28 +155,36 @@ class PostDraftService extends EventTarget {
     return record
   }
 
-  /**
-   * Send an already-persisted draft: resolve its relays and sign it in parallel, then move it into
-   * the immutable `pending` outbox, then broadcast — all in the background. The
-   * "Sending..." toast is surfaced immediately (via `publish-start`) and tracks
-   * the whole chain, so a failure in relay lookup or signing reports too. The
-   * caller persists the draft first (`saveDraft`) and closes the editor right
-   * after calling this; nothing here needs to be awaited.
-   *
-   * Relay lookup must not delay the signer prompt. Both operations must succeed
-   * before we persist the signed event and its concrete relay set as `pending`.
-   * If signing/relay lookup fails, the record stays an editable `draft`.
-   */
-  async send(input: TSendInput): Promise<void> {
-    const promise = this.runSend(input)
-    // Surface the "Sending..." toast right away, covering relay lookup + signing
-    // + publish. Swallow the rejection on the returned handle so the fire-and-
-    // forget caller can't trigger an unhandled rejection; the toast owns the UI.
-    this.dispatchEvent(new CustomEvent('publish-start', { detail: { id: input.id, promise } }))
+  /** The editor has already saved this draft. Prepare, sign, and deliver it in the background. */
+  async send(id: string, prepare: () => Promise<TSendInput>): Promise<void> {
+    if (this.preparing.has(id) || this.inflight.has(id)) return
+    const attempt = new PublishAttempt()
+    this.preparing.set(id, attempt)
+    this.emitChange()
+    const release = () => {
+      if (this.preparing.get(id) !== attempt) return
+      this.preparing.delete(id)
+      this.emitChange()
+    }
+    attempt.signal.addEventListener('abort', release, { once: true })
+
+    const promise = Promise.resolve()
+      .then(() => {
+        attempt.signal.throwIfAborted()
+        return prepare()
+      })
+      .then((input) => this.runSend(input, attempt))
+      .catch((error) => {
+        attempt.stopPreparing(error)
+        throw error
+      })
+      .finally(release)
+    this.dispatchEvent(new CustomEvent('publish-start', { detail: { id, promise, attempt } }))
     return promise.catch(() => {})
   }
 
-  private async runSend(input: TSendInput): Promise<void> {
+  private async runSend(input: TSendInput, attempt: PublishAttempt): Promise<void> {
+    attempt.signal.throwIfAborted()
     const {
       id,
       pubkey,
@@ -208,25 +204,28 @@ class PostDraftService extends EventTarget {
     const [signed, targetRelays] = await Promise.all([
       (async (): Promise<VerifiedEvent> => {
         if (minPow && minPow > 0) {
-          this.setMiningDifficulty(id, minPow)
+          attempt.setDifficulty(minPow)
           let mined: Awaited<ReturnType<typeof minePow>>
           try {
-            mined = await minePow({ ...draftEvent, pubkey }, minPow)
+            mined = await minePow({ ...draftEvent, pubkey }, minPow, attempt.signal)
           } finally {
-            this.setMiningDifficulty(id)
+            attempt.setDifficulty()
           }
+          attempt.signal.throwIfAborted()
           return signer.signEvent(mined)
         }
         return signer.signEvent(draftEvent)
       })(),
       client.determineTargetRelays({ ...draftEvent, pubkey } as NostrEvent, publishOptions)
     ])
+    attempt.signal.throwIfAborted()
     // External signers are a runtime boundary: the TypeScript return type does
     // not guarantee the event contains tags (or the other required fields).
     // Keep the editable draft when the signer returns an incomplete event.
     if (!validateEvent(signed)) {
       throw new Error('Signer returned an invalid event')
     }
+    attempt.beginBroadcast()
     deleteDraftEventCache(draftEvent)
 
     // Signed → persist as immutable pending, then broadcast.
@@ -333,7 +332,7 @@ class PostDraftService extends EventTarget {
   }
 
   async delete(id: string): Promise<void> {
-    if (this.inflight.has(id)) return
+    if (this.inflight.has(id) || this.preparing.has(id)) return
     await indexedDb.deletePostDraft(id)
     this.map.delete(id)
     this.emitChange()
@@ -346,17 +345,6 @@ class PostDraftService extends EventTarget {
 
 const instance = PostDraftService.getInstance()
 export default instance
-
-export function useMiningDifficulty(id: string): number | undefined {
-  const [difficulty, setDifficulty] = useState(() => instance.getMiningDifficulty(id))
-  useEffect(() => {
-    const update = () => setDifficulty(instance.getMiningDifficulty(id))
-    update()
-    instance.addEventListener('publish-progress', update)
-    return () => instance.removeEventListener('publish-progress', update)
-  }, [id])
-  return difficulty
-}
 
 export function useDrafts(pubkey: string | undefined): TPostDraft[] {
   const [drafts, setDrafts] = useState<TPostDraft[]>(() => (pubkey ? instance.list(pubkey) : []))

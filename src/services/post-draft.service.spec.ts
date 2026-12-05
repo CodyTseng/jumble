@@ -1,4 +1,5 @@
 import { minePow } from '@/lib/event'
+import type { PublishAttempt } from '@/lib/publish-attempt'
 import client from '@/services/client.service'
 import indexedDb from '@/services/indexed-db.service'
 import { ISigner } from '@/types'
@@ -39,6 +40,16 @@ function input(id: string, minPow: number): TSendInput {
   }
 }
 
+function send(draft: TSendInput) {
+  let attempt!: PublishAttempt
+  const onStart = (event: Event) => {
+    attempt = (event as CustomEvent).detail.attempt
+  }
+  postDraftService.addEventListener('publish-start', onStart, { once: true })
+  const result = postDraftService.send(draft.id, async () => draft)
+  return { result, attempt }
+}
+
 describe('post PoW progress', () => {
   beforeEach(() => {
     vi.resetAllMocks()
@@ -54,22 +65,23 @@ describe('post PoW progress', () => {
         finishMining = resolve
       })
     )
-    const send = postDraftService.send(first)
-    await vi.waitFor(() => expect(postDraftService.getMiningDifficulty(first.id)).toBe(20))
+    const { result, attempt } = send(first)
+    await vi.waitFor(() => expect(attempt.difficulty).toBe(20))
     expect(first.signer.signEvent).not.toHaveBeenCalled()
     expect(client.publishEvent).not.toHaveBeenCalled()
 
     // A separate post must not inherit this post's mining status.
-    await postDraftService.send(input('without-pow', 0))
-    expect(postDraftService.getMiningDifficulty(first.id)).toBe(20)
-    expect(postDraftService.getMiningDifficulty('without-pow')).toBeUndefined()
+    const other = send(input('without-pow', 0))
+    await other.result
+    expect(attempt.difficulty).toBe(20)
+    expect(other.attempt.difficulty).toBeUndefined()
 
     vi.mocked(first.signer.signEvent).mockImplementation(async () => {
-      expect(postDraftService.getMiningDifficulty(first.id)).toBeUndefined()
+      expect(attempt.difficulty).toBeUndefined()
       return signed
     })
     finishMining(signed)
-    await send
+    await result
     expect(first.signer.signEvent).toHaveBeenCalledWith(signed)
     expect(client.publishEvent).toHaveBeenCalledTimes(2)
   })
@@ -84,9 +96,10 @@ describe('post PoW progress', () => {
     }
     postDraftService.addEventListener('publish-start', onStart)
     try {
-      await postDraftService.send(draft)
+      const { result, attempt } = send(draft)
+      await result
       await expect(toastPromise).rejects.toThrow('Mining failed')
-      expect(postDraftService.getMiningDifficulty(draft.id)).toBeUndefined()
+      expect(attempt.difficulty).toBeUndefined()
       expect(draft.signer.signEvent).not.toHaveBeenCalled()
       expect(client.publishEvent).not.toHaveBeenCalled()
     } finally {
@@ -111,14 +124,14 @@ describe('parallel post signing and relay lookup', () => {
       })
     )
 
-    const send = postDraftService.send(draft)
-    expect(draft.signer.signEvent).toHaveBeenCalledWith(draft.draftEvent)
+    const { result } = send(draft)
+    await vi.waitFor(() => expect(draft.signer.signEvent).toHaveBeenCalledWith(draft.draftEvent))
     await Promise.resolve()
     expect(indexedDb.putPostDraft).not.toHaveBeenCalled()
     expect(client.publishEvent).not.toHaveBeenCalled()
 
     finishLookup(['wss://target.example'])
-    await send
+    await result
     expect(indexedDb.putPostDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         status: 'pending',
@@ -138,17 +151,65 @@ describe('parallel post signing and relay lookup', () => {
       })
     )
 
-    const send = postDraftService.send(draft)
-    expect(client.determineTargetRelays).toHaveBeenCalledWith(
-      { ...draft.draftEvent, pubkey: draft.pubkey },
-      draft.publishOptions
+    const { result } = send(draft)
+    await vi.waitFor(() =>
+      expect(client.determineTargetRelays).toHaveBeenCalledWith(
+        { ...draft.draftEvent, pubkey: draft.pubkey },
+        draft.publishOptions
+      )
     )
     await Promise.resolve()
     expect(client.publishEvent).not.toHaveBeenCalled()
 
     finishSigning(signed)
-    await send
+    await result
     expect(client.publishEvent).toHaveBeenCalledWith(['wss://relay.example'], signed)
+  })
+
+  it('restores an editable draft when cancelled while a signer is still responding', async () => {
+    const draft = input('cancel-from-toast', 0)
+    await postDraftService.saveDraft({ id: draft.id, pubkey: draft.pubkey } as Parameters<
+      typeof postDraftService.saveDraft
+    >[0])
+    let finishSigning!: (event: VerifiedEvent) => void
+    vi.mocked(draft.signer.signEvent).mockReturnValue(
+      new Promise((resolve) => {
+        finishSigning = resolve
+      })
+    )
+    const { result, attempt } = send(draft)
+    await vi.waitFor(() => expect(draft.signer.signEvent).toHaveBeenCalledOnce())
+
+    expect(postDraftService.list(draft.pubkey, 'draft').some((item) => item.id === draft.id)).toBe(
+      false
+    )
+    expect(attempt.cancel()).toBe(true)
+    expect(postDraftService.list(draft.pubkey, 'draft').some((item) => item.id === draft.id)).toBe(
+      true
+    )
+
+    finishSigning(signed)
+    await result
+    expect(postDraftService.get(draft.id)?.status).toBe('draft')
+    expect(client.publishEvent).not.toHaveBeenCalled()
+  })
+
+  it('keeps sending once the signed event has entered the outbox', async () => {
+    const draft = input('already-committed', 0)
+    let finishPublishing!: () => void
+    vi.mocked(client.publishEvent).mockReturnValue(
+      new Promise((resolve) => {
+        finishPublishing = resolve
+      })
+    )
+    const { result, attempt } = send(draft)
+
+    await vi.waitFor(() => expect(client.publishEvent).toHaveBeenCalledOnce())
+    expect(attempt.cancel()).toBe(false)
+
+    finishPublishing()
+    await result
+    expect(postDraftService.get(draft.id)).toBeUndefined()
   })
 
   it('does not publish after signing is cancelled, even if relay lookup fails later', async () => {
@@ -167,7 +228,7 @@ describe('parallel post signing and relay lookup', () => {
     }
     postDraftService.addEventListener('publish-start', onStart)
     try {
-      await postDraftService.send(draft)
+      await send(draft).result
       await expect(toastPromise).rejects.toThrow('Signing cancelled')
       failLookup(new Error('Relay lookup failed'))
       await Promise.resolve()
@@ -196,7 +257,7 @@ it('keeps an editable draft when the signer returns an event without tags', asyn
   }
   postDraftService.addEventListener('publish-start', onStart)
   try {
-    await postDraftService.send(draft)
+    await send(draft).result
     await expect(result).rejects.toThrow('Signer returned an invalid event')
     expect(postDraftService.get(draft.id)?.status).toBe('draft')
     expect(indexedDb.putPostDraft).not.toHaveBeenCalled()

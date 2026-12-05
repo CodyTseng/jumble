@@ -13,7 +13,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import storage from '@/services/local-storage.service'
 import { TLongFormDraft } from '@/types/long-form-draft'
-import { CircleHelp, Loader } from 'lucide-react'
+import { CircleHelp } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { Event } from 'nostr-tools'
@@ -23,17 +23,15 @@ import { useTranslation } from 'react-i18next'
 export default function PublishSettings({
   draft,
   setDraft,
-  publishPhase,
   editEvent,
   articleMentions,
   open,
-  onClose,
+  onOpenChange,
   onPublish,
   mentionsLoading
 }: {
   draft: TLongFormDraft
   setDraft: Dispatch<SetStateAction<TLongFormDraft>>
-  publishPhase?: number | 'publishing'
   editEvent?: Event
   articleMentions: {
     potentialMentions: string[]
@@ -41,13 +39,11 @@ export default function PublishSettings({
     setMentions: (selected: string[]) => void
   }
   open: boolean
-  onClose: () => void
+  onOpenChange: (open: boolean) => void
   onPublish: () => void
   mentionsLoading: boolean
 }) {
   const { t } = useTranslation()
-  const publishing = publishPhase !== undefined
-  const canClose = publishPhase !== 'publishing'
   const protectedId = useId()
   const dismissedProtected = useRef(draft.isProtectedEvent === false)
   const addClientTag = draft.addClientTag ?? storage.getAddClientTag()
@@ -73,29 +69,16 @@ export default function PublishSettings({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        withoutClose={!canClose}
-        onInteractOutside={(event) => {
-          if (publishing) event.preventDefault()
-        }}
         className="max-h-[min(90dvh,42rem)] max-w-md"
         bodyClassName="gap-0 overflow-hidden p-0"
       >
         <DialogHeader className="border-b px-5 py-4 pe-14">
           <DialogTitle>{t('Post settings')}</DialogTitle>
-          <DialogDescription role="status">
-            {typeof publishPhase === 'number'
-              ? t('Computing PoW (difficulty {{minPow}})...', { minPow: publishPhase })
-              : publishPhase === 'publishing'
-                ? t('Publishing...')
-                : t('Review your post settings before publishing.')}
-          </DialogDescription>
+          <DialogDescription>{t('Review your post settings before publishing.')}</DialogDescription>
         </DialogHeader>
-        <fieldset
-          disabled={publishing}
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
-        >
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
           <div className="space-y-3 border-b px-4 py-4">
             <div className="flex min-w-0 items-center justify-between gap-3">
               <span className="text-sm font-medium">{t('Relays')}</span>
@@ -150,7 +133,7 @@ export default function PublishSettings({
           </div>
           <div className="px-4 py-4">
             <PostOptions
-              posting={publishing}
+              posting={false}
               show
               addClientTag={addClientTag}
               setAddClientTag={setter('addClientTag', addClientTag)}
@@ -160,20 +143,15 @@ export default function PublishSettings({
               setMinPow={setter('minPow', minPow)}
             />
           </div>
-        </fieldset>
+        </div>
         <DialogFooter className="border-t px-5 py-4">
-          <Button variant="outline" onClick={onClose} disabled={!canClose}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             {t('Cancel')}
           </Button>
           <Button
             onClick={onPublish}
-            disabled={
-              publishing ||
-              mentionsLoading ||
-              (isProtectedEvent && !draft.additionalRelayUrls?.length)
-            }
+            disabled={mentionsLoading || (isProtectedEvent && !draft.additionalRelayUrls?.length)}
           >
-            {publishing && <Loader className="animate-spin" />}
             {t('Publish')}
           </Button>
         </DialogFooter>

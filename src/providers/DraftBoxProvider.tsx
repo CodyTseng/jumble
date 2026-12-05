@@ -1,6 +1,7 @@
-import { toastPromise } from '@/lib/toast'
+import type { PublishAttempt } from '@/lib/publish-attempt'
+import { showPublishToast } from '@/lib/publish-toast'
 import { useNostr } from '@/providers/NostrProvider'
-import postDraftService, { useMiningDifficulty } from '@/services/post-draft.service'
+import postDraftService from '@/services/post-draft.service'
 import { TPostDraft, TPostDraftStatus } from '@/types/post-draft'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,14 +23,6 @@ const DraftBoxContext = createContext<TDraftBoxContext | undefined>(undefined)
 // Slightly longer than the drawer/dialog close animation (~150ms).
 const DRAFT_BOX_CLOSE_MS = 200
 
-function PublishLoadingMessage({ id }: { id: string }) {
-  const { t } = useTranslation()
-  const minPow = useMiningDifficulty(id)
-  return minPow === undefined
-    ? t('Sending...')
-    : t('Computing PoW (difficulty {{minPow}})...', { minPow })
-}
-
 export function useDraftBox(): TDraftBoxContext {
   const ctx = useContext(DraftBoxContext)
   if (!ctx) throw new Error('useDraftBox must be used within DraftBoxProvider')
@@ -39,6 +32,8 @@ export function useDraftBox(): TDraftBoxContext {
 export function DraftBoxProvider({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation()
   const { pubkey } = useNostr()
+  const currentPubkey = useRef(pubkey)
+  currentPubkey.current = pubkey
   const [open, setOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<TPostDraftStatus>('draft')
   const [editingDraft, setEditingDraft] = useState<TPostDraft | undefined>(undefined)
@@ -112,20 +107,23 @@ export function DraftBoxProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const onStart = (e: Event) => {
-      const { id, promise } = (e as CustomEvent).detail as { id: string; promise: Promise<unknown> }
-      toastPromise(promise, {
-        loading: <PublishLoadingMessage id={id} />,
+      const { id, promise, attempt } = (e as CustomEvent).detail as {
+        id: string
+        promise: Promise<unknown>
+        attempt?: PublishAttempt
+      }
+      const owner = postDraftService.get(id)?.pubkey
+      const openForOwner = (tab: TPostDraftStatus) => {
+        if (owner === currentPubkey.current) openDraftBox(tab)
+      }
+      showPublishToast({
+        promise,
+        attempt,
         success: t('Post successful'),
-        // Keep the toast short and calm: the per-relay reasons are saved on the
-        // failed draft and shown there, so we only point the user to it.
-        error: () => ({
-          message: t('Failed to post'),
-          duration: Infinity,
-          action: {
-            label: t('Open drafts'),
-            onClick: () => openDraftBox('failed')
-          }
-        })
+        failure: () => t('Failed to post'),
+        onCancel: () => openForOwner('draft'),
+        openDrafts: () =>
+          openForOwner(postDraftService.get(id)?.status === 'failed' ? 'failed' : 'draft')
       })
     }
     postDraftService.addEventListener('publish-start', onStart)

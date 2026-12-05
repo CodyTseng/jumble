@@ -266,58 +266,63 @@ const PostContent = forwardRef<TPostContentHandle, Props>(function PostContent(
     openFrom
   ])
 
-  const saveDraft = useCallback(async (): Promise<TPostDraftUnsigned | undefined> => {
-    if (!pubkey) return undefined
-    if (!hasContent) {
-      // Editing an existing draft and clearing all its content means discard it,
-      // otherwise the now-emptied draft would keep its stale previous content.
-      if (hasPersistedRef.current) {
-        await postDraftService.delete(draftIdRef.current)
-        hasPersistedRef.current = false
+  const saveDraft = useCallback(
+    async (includePreview = true): Promise<TPostDraftUnsigned | undefined> => {
+      if (!pubkey) return undefined
+      if (!hasContent) {
+        // Editing an existing draft and clearing all its content means discard it,
+        // otherwise the now-emptied draft would keep its stale previous content.
+        if (hasPersistedRef.current) {
+          await postDraftService.delete(draftIdRef.current)
+          hasPersistedRef.current = false
+        }
+        return undefined
       }
-      return undefined
-    }
-    const record = buildUnsignedDraft()
-    if (!record) return undefined
-    try {
-      const draftEvent = await createDraftEvent({
-        parentStuff: initialParentStuff,
-        highlightedText,
-        text,
-        mentions,
-        isPoll,
-        pollCreateData,
-        pubkey,
-        addClientTag,
-        isProtectedEvent,
-        isNsfw
-      })
-      record.previewEvent = {
-        ...draftEvent,
-        id: record.id,
-        pubkey,
-        sig: ''
-      } as Event
-    } catch {
-      // best-effort preview; fall back to plain text rendering in the list
-    }
-    const saved = await postDraftService.saveDraft(record)
-    hasPersistedRef.current = true
-    return saved
-  }, [
-    pubkey,
-    hasContent,
-    buildUnsignedDraft,
-    initialParentStuff,
-    highlightedText,
-    text,
-    mentions,
-    isPoll,
-    pollCreateData,
-    addClientTag,
-    isProtectedEvent,
-    isNsfw
-  ])
+      const record = buildUnsignedDraft()
+      if (!record) return undefined
+      if (includePreview) {
+        try {
+          const draftEvent = await createDraftEvent({
+            parentStuff: initialParentStuff,
+            highlightedText,
+            text,
+            mentions,
+            isPoll,
+            pollCreateData,
+            pubkey,
+            addClientTag,
+            isProtectedEvent,
+            isNsfw
+          })
+          record.previewEvent = {
+            ...draftEvent,
+            id: record.id,
+            pubkey,
+            sig: ''
+          } as Event
+        } catch {
+          // best-effort preview; fall back to plain text rendering in the list
+        }
+      }
+      const saved = await postDraftService.saveDraft(record)
+      hasPersistedRef.current = true
+      return saved
+    },
+    [
+      pubkey,
+      hasContent,
+      buildUnsignedDraft,
+      initialParentStuff,
+      highlightedText,
+      text,
+      mentions,
+      isPoll,
+      pollCreateData,
+      addClientTag,
+      isProtectedEvent,
+      isNsfw
+    ]
+  )
 
   const isDirty = useCallback(() => {
     if (!hasContent) return false
@@ -371,55 +376,55 @@ const PostContent = forwardRef<TPostContentHandle, Props>(function PostContent(
       try {
         // Persist the content as a draft immediately, before the fallible relay
         // lookup and signing run, so an interrupted or failed send never loses it.
-        await saveDraft()
+        const saved = await saveDraft(false)
+        if (!saved) return
 
-        const resolvedAccount = await resolvePostAccount(targetAccount, getSignerForAccount)
-        if (!resolvedAccount) {
-          throw new Error(t('Failed to get the signer for the selected account'))
-        }
-        const { signer, pubkey: targetPubkey } = resolvedAccount
+        void postDraftService.send(saved.id, async () => {
+          const resolvedAccount = await resolvePostAccount(targetAccount, getSignerForAccount)
+          if (!resolvedAccount) {
+            throw new Error(t('Failed to get the signer for the selected account'))
+          }
+          const { signer, pubkey: targetPubkey } = resolvedAccount
 
-        const draftEvent = await createDraftEvent({
-          parentStuff: initialParentStuff,
-          highlightedText,
-          text,
-          mentions,
-          isPoll,
-          pollCreateData,
-          pubkey: targetPubkey,
-          addClientTag,
-          isProtectedEvent,
-          isNsfw
-        })
+          const draftEvent = await createDraftEvent({
+            parentStuff: initialParentStuff,
+            highlightedText,
+            text,
+            mentions,
+            isPoll,
+            pollCreateData,
+            pubkey: targetPubkey,
+            addClientTag,
+            isProtectedEvent,
+            isNsfw
+          })
 
-        const _additionalRelayUrls = [...additionalRelayUrls]
-        if (initialParentStuff && typeof initialParentStuff === 'string') {
-          _additionalRelayUrls.push(...getDefaultRelayUrls())
-        }
+          const _additionalRelayUrls = [...additionalRelayUrls]
+          if (initialParentStuff && typeof initialParentStuff === 'string') {
+            _additionalRelayUrls.push(...getDefaultRelayUrls())
+          }
 
-        const publishOptions = {
-          specifiedRelayUrls: isProtectedEvent ? additionalRelayUrls : undefined,
-          additionalRelayUrls: isPoll ? pollCreateData.relays : _additionalRelayUrls,
-          minPow,
-          skipAuthorRelayLookup: resolvedAccount.skipAuthorRelayLookup
-        }
+          const publishOptions = {
+            specifiedRelayUrls: isProtectedEvent ? additionalRelayUrls : undefined,
+            additionalRelayUrls: isPoll ? pollCreateData.relays : _additionalRelayUrls,
+            minPow,
+            skipAuthorRelayLookup: resolvedAccount.skipAuthorRelayLookup
+          }
 
-        // Hand off to the outbox: it surfaces the "Sending..." toast right away,
-        // then resolves relays and signs in parallel → moves the draft into the immutable
-        // pending queue → publishes, all in the background.
-        postDraftService.send({
-          id: draftIdRef.current,
-          pubkey: targetPubkey,
-          ownerPubkey: resolvedAccount.ownerPubkey,
-          createdAt: draftCreatedAtRef.current,
-          signer,
-          draftEvent,
-          minPow,
-          publishOptions,
-          parentEvent,
-          parentEventCoordinate:
-            typeof initialParentStuff === 'string' ? initialParentStuff : undefined,
-          highlightedText
+          return {
+            id: saved.id,
+            pubkey: targetPubkey,
+            ownerPubkey: resolvedAccount.ownerPubkey,
+            createdAt: saved.createdAt,
+            signer,
+            draftEvent,
+            minPow,
+            publishOptions,
+            parentEvent,
+            parentEventCoordinate:
+              typeof initialParentStuff === 'string' ? initialParentStuff : undefined,
+            highlightedText
+          }
         })
         close()
       } catch (error) {
