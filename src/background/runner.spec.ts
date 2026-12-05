@@ -214,19 +214,14 @@ it.each([false, true, undefined])(
       await vi.waitFor(() =>
         expect(ports.notify).toHaveBeenCalledWith(direct.id, 'replied to your note')
       )
-      if (hideIndirect === false) {
-        await vi.waitFor(() => expect(ports.notify).toHaveBeenCalledWith(indirect.id, 'replied'))
+      if (!hideIndirect) {
+        const description = hideIndirect === undefined ? 'Jumble' : 'replied'
+        await vi.waitFor(() => expect(ports.notify).toHaveBeenCalledWith(indirect.id, description))
       }
-      expect(ports.notify).toHaveBeenCalledTimes(hideIndirect === false ? 2 : 1)
-      const rootFilter = expect.objectContaining({
-        '#P': [account.pubkey],
-        kinds: [ExtendedKind.COMMENT]
-      })
-      if (hideIndirect === undefined) {
-        expect(FakeWebSocket.requests[0]).not.toContainEqual(rootFilter)
-      } else {
-        expect(FakeWebSocket.requests[0]).toContainEqual(rootFilter)
-      }
+      expect(ports.notify).toHaveBeenCalledTimes(hideIndirect ? 1 : 2)
+      expect(FakeWebSocket.requests[0]).toContainEqual(
+        expect.objectContaining({ '#P': [account.pubkey], kinds: [ExtendedKind.COMMENT] })
+      )
       expect(ports.error).not.toHaveBeenCalled()
     } finally {
       runner.stop()

@@ -95,7 +95,7 @@ export class BackgroundNotificationRunner {
       notify: (event, type) => {
         const description =
           type === 'replies' && isIndirectCommentNotification(event, config.pubkey)
-            ? (config.indirectReplyDescription ?? config.descriptions[type])
+            ? config.indirectReplyDescription
             : config.descriptions[type]
         return ports.notify(event.id, description ?? 'Jumble')
       }
@@ -111,17 +111,12 @@ export class BackgroundNotificationRunner {
     try {
       const relay = await this.pool.ensureRelay(url)
       if (this.stopped) return
-      // The service can boot with a saved configuration from before root replies were supported.
-      const includeRootReplies =
-        typeof this.config.hideIndirect === 'boolean' && !!this.config.indirectReplyDescription
       const closer = relay.subscribe(
-        getNotificationSubscriptionFilters(this.config.pubkey, includeRootReplies).map(
-          (filter) => ({
-            ...filter,
-            since: Math.max(Math.floor(Date.now() / 1000) - 300, this.config.enabledAt),
-            limit: 100
-          })
-        ),
+        getNotificationSubscriptionFilters(this.config.pubkey).map((filter) => ({
+          ...filter,
+          since: Math.max(Math.floor(Date.now() / 1000) - 300, this.config.enabledAt),
+          limit: 100
+        })),
         {
           onevent: (event: NostrEvent) => {
             this.subscribed.add(url)

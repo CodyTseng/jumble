@@ -23,12 +23,11 @@ export const NOTIFICATION_KINDS = [
   ExtendedKind.POLL
 ]
 
-export function getNotificationSubscriptionFilters(pubkey: string, includeRootReplies = true) {
-  const filters: Filter[] = [{ '#p': [pubkey], kinds: NOTIFICATION_KINDS }]
-  if (includeRootReplies) {
-    filters.push({ '#P': [pubkey], kinds: [ExtendedKind.COMMENT] })
-  }
-  return filters
+export function getNotificationSubscriptionFilters(pubkey: string): Filter[] {
+  return [
+    { '#p': [pubkey], kinds: NOTIFICATION_KINDS },
+    { '#P': [pubkey], kinds: [ExtendedKind.COMMENT] }
+  ]
 }
 
 export function isIndirectCommentNotification(event: NostrEvent, pubkey: string): boolean {
