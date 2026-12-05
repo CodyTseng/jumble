@@ -1,3 +1,4 @@
+import { formatPubkey } from '@/lib/pubkey'
 import type { PublishAttempt } from '@/lib/publish-attempt'
 import { showPublishToast } from '@/lib/publish-toast'
 import { useNostr } from '@/providers/NostrProvider'
@@ -5,6 +6,7 @@ import postDraftService from '@/services/post-draft.service'
 import { TPostDraft, TPostDraftStatus } from '@/types/post-draft'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 type TDraftBoxContext = {
   open: boolean
@@ -112,18 +114,26 @@ export function DraftBoxProvider({ children }: { children: React.ReactNode }) {
         promise: Promise<unknown>
         attempt?: PublishAttempt
       }
-      const owner = postDraftService.get(id)?.pubkey
-      const openForOwner = (tab: TPostDraftStatus) => {
-        if (owner === currentPubkey.current) openDraftBox(tab)
+      const openDraft = (event?: React.MouseEvent<HTMLButtonElement>) => {
+        const draft = postDraftService.get(id)
+        if (!draft) return
+        if (draft.pubkey !== currentPubkey.current) {
+          event?.preventDefault()
+          toast.info(t('Switch account'), {
+            id: `draft-owner-${id}`,
+            description: formatPubkey(draft.pubkey)
+          })
+          return
+        }
+        openDraftBox(draft.status === 'failed' ? 'failed' : 'draft')
       }
       showPublishToast({
         promise,
         attempt,
         success: t('Post successful'),
         failure: () => t('Failed to post'),
-        onCancel: () => openForOwner('draft'),
-        openDrafts: () =>
-          openForOwner(postDraftService.get(id)?.status === 'failed' ? 'failed' : 'draft')
+        onCancel: () => openDraft(),
+        openDrafts: openDraft
       })
     }
     postDraftService.addEventListener('publish-start', onStart)

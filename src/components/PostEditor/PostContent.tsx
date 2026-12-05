@@ -188,7 +188,8 @@ const PostContent = forwardRef<TPostContentHandle, Props>(function PostContent(
     setIsProtectedEvent(checked)
   }, [])
 
-  const hasContent = !!text.trim() || (isPoll && pollCreateData.options.some((o) => o.trim()))
+  const hasText = !!text.trim() || !!highlightedText
+  const hasContent = hasText || (isPoll && pollCreateData.options.some((o) => o.trim()))
 
   // Qualified commands rely on Jumble's normal mention routing. Do not send
   // before those tags have been resolved for this specific editor content.
@@ -197,7 +198,7 @@ const PostContent = forwardRef<TPostContentHandle, Props>(function PostContent(
   const canPost = useMemo(() => {
     return (
       !!pubkey &&
-      (!!text || !!highlightedText) &&
+      hasText &&
       !uploadProgresses.length &&
       !waitingForCommandMention &&
       (!isPoll || pollCreateData.options.filter((option) => !!option.trim()).length >= 2) &&
@@ -205,8 +206,7 @@ const PostContent = forwardRef<TPostContentHandle, Props>(function PostContent(
     )
   }, [
     pubkey,
-    text,
-    highlightedText,
+    hasText,
     uploadProgresses,
     waitingForCommandMention,
     isPoll,

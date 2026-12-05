@@ -50,11 +50,12 @@ export function rehydrateDraftRuntime(draft: TPostDraftUnsigned) {
  * snapshot) and attaches imeta tags so media/emoji render correctly.
  */
 export function buildPreviewEvent(draft: TPostDraftUnsigned): Event | undefined {
-  if (!draft.text.trim()) return undefined
+  const text = draft.text.trim() ? draft.text : draft.highlightedText
+  if (!text?.trim()) return undefined
   for (const emoji of Object.values(draft.customEmojis ?? {})) {
     customEmojiService.registerExternalEmoji(emoji)
   }
-  const { content, emojiTags } = transformCustomEmojisInContent(draft.text)
+  const { content, emojiTags } = transformCustomEmojisInContent(text)
   const tags = [...emojiTags, ...Object.values(draft.imetaTags ?? {})]
   return {
     id: draft.id,

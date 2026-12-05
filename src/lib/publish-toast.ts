@@ -1,4 +1,5 @@
 import i18n from '@/i18n'
+import type { MouseEvent } from 'react'
 import { toast } from 'sonner'
 import type { PublishAttempt } from './publish-attempt'
 
@@ -15,7 +16,7 @@ export function showPublishToast({
   success: string
   failure: (error: unknown) => string
   onCancel?: () => void
-  openDrafts?: () => void
+  openDrafts?: (event: MouseEvent<HTMLButtonElement>) => void
 }) {
   let id: string | number
   let cancelled = false
