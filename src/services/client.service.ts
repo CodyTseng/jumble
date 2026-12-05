@@ -765,6 +765,8 @@ class ClientService extends EventTarget {
 
     const { filter, urls, refs } = timeline
     const startIdx = refs.findIndex(([, createdAt]) => createdAt <= until)
+    // Callers use the last event's timestamp minus one as the next cursor.
+    // Include all cached events from that second, even if the page exceeds limit.
     let endIdx = startIdx + limit
     if (startIdx >= 0 && endIdx < refs.length) {
       const boundary = refs[endIdx - 1]?.[1]
@@ -784,8 +786,8 @@ class ClientService extends EventTarget {
 
     const cachedBoundary = cachedEvents.at(-1)?.created_at
     const remaining = limit - cachedEvents.length
-    // A relay can replay cached events at the inclusive boundary. Allow room for
-    // those IDs so the request can still fill the page with unseen events.
+    // Include the oldest cached second to find other events from that second.
+    // Budget extra slots for cached IDs the relay may send back.
     const overlapIds = new Set(
       cachedEvents.filter((event) => event.created_at === cachedBoundary).map(({ id }) => id)
     )
@@ -801,7 +803,8 @@ class ClientService extends EventTarget {
     events.sort((a, b) => compareEvents(b, a))
     events = keepPageBoundary(events, remaining)
 
-    // Prevent concurrent requests from duplicating the same event.
+    // Read the cache tail after the query in case another request extended it.
+    // Append older events and add only unseen IDs from the current tail second.
     const lastRefCreatedAt = refs.at(-1)?.[1] ?? dayjs().unix()
     const lastSecondIds = new Set(
       refs.filter(([, time]) => time === lastRefCreatedAt).map(([id]) => id)
@@ -814,6 +817,7 @@ class ClientService extends EventTarget {
       )
       .map((evt) => [evt.id, evt.created_at] as TTimelineRef)
     refs.push(...newRefs)
+    // New IDs from the tail second may sort before the cached IDs at that time.
     if (newRefs[0]?.[1] === lastRefCreatedAt) {
       refs.sort(([idA, timeA], [idB, timeB]) => timeB - timeA || idA.localeCompare(idB))
     }
@@ -821,6 +825,7 @@ class ClientService extends EventTarget {
       refs.length = TIMELINE_MAX_REFS
     }
 
+    // Cached and fetched IDs can interleave within the second they share.
     const page = [...cachedEvents, ...events]
     return overlapIds.size > 0 ? page.sort((a, b) => compareEvents(b, a)) : page
   }
