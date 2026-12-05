@@ -5,7 +5,6 @@ import { cn } from '@/lib/utils'
 import { useContentPolicy } from '@/providers/ContentPolicyProvider'
 import { useNotePreview } from '@/providers/NotePreviewProvider'
 import { useUserPreferences } from '@/providers/UserPreferencesProvider'
-import { acquireBlossomUri } from '@/services/blossom-uri-resolver.service'
 import blossomService from '@/services/blossom.service'
 import modalManager from '@/services/modal-manager.service'
 import { TImetaInfo } from '@/types'
@@ -74,7 +73,6 @@ export default function ImageGallery({
   useEffect(() => {
     if (!shouldLoad) return
     let cancelled = false
-    const releases: (() => void)[] = []
     const updateSlide = (index: number, slide: SlideImage) => {
       if (cancelled) return
       setLoaded((previous) => ({
@@ -85,19 +83,13 @@ export default function ImageGallery({
     }
 
     images.forEach(({ url, pubkey, dim }, index) => {
-      if (hasBlossomScheme(url)) {
-        const download = acquireBlossomUri(url, pubkey, allowInsecureConnection)
-        releases.push(download.release)
-        void download.result.then((src) => {
-          if (src) updateSlide(index, { src, ...dim })
-        })
-        return
-      }
-
+      const isBlossom = hasBlossomScheme(url)
+      const source = { pubkey, allowInsecure: allowInsecureConnection }
       const img = new window.Image()
       let validUrl = url
       img.onload = () => {
-        blossomService.markAsSuccess(url, validUrl)
+        if (cancelled) return
+        blossomService.markAsSuccess(url, validUrl, source)
         updateSlide(index, {
           src: validUrl,
           width: dim?.width ?? img.naturalWidth,
@@ -105,26 +97,28 @@ export default function ImageGallery({
         })
       }
       img.onerror = () => {
-        void blossomService.tryNextUrl(url).then((nextUrl) => {
-          if (nextUrl) updateSlide(index, { src: nextUrl, ...dim })
+        void blossomService.tryNextUrl(url, { ...source, failedUrl: validUrl }).then((nextUrl) => {
+          if (!nextUrl || cancelled) return
+          if (isBlossom) {
+            validUrl = nextUrl
+            img.src = nextUrl
+          } else {
+            updateSlide(index, { src: nextUrl, ...dim })
+          }
         })
       }
-      if (pubkey) {
-        void blossomService
-          .getValidUrl(url, pubkey)
-          .then((resolved) => {
-            if (cancelled) return
-            validUrl = resolved
-            img.src = validUrl
-          })
-          .catch(() => {})
+      if (pubkey || isBlossom) {
+        void blossomService.getValidUrl(url, pubkey, allowInsecureConnection).then((resolved) => {
+          if (!resolved || cancelled) return
+          validUrl = resolved
+          img.src = resolved
+        })
       } else {
         img.src = url
       }
     })
     return () => {
       cancelled = true
-      for (const release of releases) release()
       setLoaded(undefined)
     }
   }, [images, shouldLoad, allowInsecureConnection])

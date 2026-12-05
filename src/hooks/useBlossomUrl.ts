@@ -2,85 +2,39 @@ import { hasBlossomScheme } from '@/lib/blossom-uri'
 import { isInsecureUrl } from '@/lib/url'
 import { useUserPreferences } from '@/providers/UserPreferencesProvider'
 import blossomService from '@/services/blossom.service'
-import { acquireBlossomUri } from '@/services/blossom-uri-resolver.service'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 const FALLBACK_TIMEOUT_MS = 5000
-
-function computeInitial(src: string, pubkey: string | undefined, allowInsecureConnection: boolean) {
-  if (hasBlossomScheme(src)) return { url: undefined, error: false }
-  if (!allowInsecureConnection && isInsecureUrl(src)) {
-    return { url: undefined, error: true }
-  }
-  if (!pubkey) {
-    return { url: src, error: false }
-  }
-  return { url: blossomService.peekValidUrl(src, pubkey), error: false }
-}
 
 export function useBlossomUrl(src: string, pubkey?: string) {
   const { allowInsecureConnection } = useUserPreferences()
   const isBlossom = hasBlossomScheme(src)
-  const [{ url: legacyUrl, error: legacyError }, setState] = useState(() =>
-    computeInitial(src, pubkey, allowInsecureConnection)
+  const blocked = !allowInsecureConnection && isInsecureUrl(src)
+  const source = useMemo(
+    () => ({ src, pubkey, allowInsecure: allowInsecureConnection }),
+    [src, pubkey, allowInsecureConnection]
   )
-
-  const [verified, setVerified] = useState<{
-    src: string
-    pubkey?: string
-    allowInsecure: boolean
-    url?: string
-    error: boolean
-  }>()
-  const current =
-    verified?.src === src &&
-    verified.pubkey === pubkey &&
-    verified.allowInsecure === allowInsecureConnection
-      ? verified
-      : undefined
-  const url = isBlossom ? current?.url : legacyUrl
-  const error = isBlossom ? (current?.error ?? false) : legacyError
+  const [state, setState] = useState<{ source: typeof source; url?: string; error: boolean }>()
+  const current = state?.source === source ? state : undefined
+  const url = blocked
+    ? undefined
+    : current
+      ? current.url
+      : blossomService.peekValidUrl(src, pubkey, allowInsecureConnection)
+  const error = blocked || (current?.error ?? false)
 
   useEffect(() => {
-    if (!isBlossom) return
-    let cancelled = false
-    const download = acquireBlossomUri(src, pubkey, allowInsecureConnection)
-    void download.result.then((url) => {
-      if (!cancelled) {
-        setVerified({ src, pubkey, allowInsecure: allowInsecureConnection, url, error: !url })
-      }
-    })
-    return () => {
-      cancelled = true
-      download.release()
-      setVerified(undefined)
-    }
-  }, [src, pubkey, allowInsecureConnection, isBlossom])
-
-  useEffect(() => {
-    if (isBlossom) {
-      setState({ url: undefined, error: false })
-      return
-    }
-    if (!allowInsecureConnection && isInsecureUrl(src)) {
-      setState({ url: undefined, error: true })
-      return
-    }
-
-    if (!pubkey) {
-      setState({ url: src, error: false })
-      return
-    }
+    if (blocked || (!isBlossom && !pubkey)) return
 
     let cancelled = false
-    const timer = setTimeout(() => {
-      if (cancelled) return
-      setState({ url: src, error: false })
-    }, FALLBACK_TIMEOUT_MS)
+    const timer = isBlossom
+      ? undefined
+      : setTimeout(() => {
+          if (!cancelled) setState({ source, url: src, error: false })
+        }, FALLBACK_TIMEOUT_MS)
 
-    blossomService.getValidUrl(src, pubkey).then((validUrl) => {
-      if (cancelled) return
-      setState({ url: validUrl, error: false })
+    void blossomService.getValidUrl(src, pubkey, allowInsecureConnection).then((resolved) => {
+      if (!cancelled) setState({ source, url: resolved, error: !resolved })
       clearTimeout(timer)
     })
 
@@ -88,24 +42,19 @@ export function useBlossomUrl(src: string, pubkey?: string) {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [src, pubkey, allowInsecureConnection, isBlossom])
+  }, [source, src, pubkey, blocked, isBlossom, allowInsecureConnection])
 
   const handleError = useCallback(async () => {
-    if (isBlossom) {
-      setVerified((current) => current && { ...current, error: true })
-      return
-    }
-    const nextUrl = await blossomService.tryNextUrl(src)
-    if (nextUrl) {
-      setState({ url: nextUrl, error: false })
-    } else {
-      setState((prev) => ({ url: prev.url, error: true }))
-    }
-  }, [src, isBlossom])
+    const nextUrl = await blossomService.tryNextUrl(src, { ...source, failedUrl: url })
+    setState((previous) => {
+      if (previous?.source !== source && isBlossom) return previous
+      return { source, url: nextUrl ?? url, error: !nextUrl }
+    })
+  }, [src, source, url, isBlossom])
 
   const markSuccess = useCallback(() => {
-    if (!isBlossom) blossomService.markAsSuccess(src, url || src)
-  }, [src, url, isBlossom])
+    if (url) blossomService.markAsSuccess(src, url, source)
+  }, [src, source, url])
 
   return { url, error, handleError, markSuccess }
 }

@@ -1,8 +1,7 @@
-import { hasBlossomScheme, parseBlossomUri } from '@/lib/blossom-uri'
+import { hasBlossomScheme } from '@/lib/blossom-uri'
 import { cn } from '@/lib/utils'
 import { useContentPolicy } from '@/providers/ContentPolicyProvider'
 import { useUserPreferences } from '@/providers/UserPreferencesProvider'
-import { acquireBlossomUri } from '@/services/blossom-uri-resolver.service'
 import blossomService from '@/services/blossom.service'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -87,14 +86,13 @@ export default function MediaPlayer({
     }
 
     let cancelled = false
-    let release: (() => void) | undefined
     setError(false)
 
     const detect = async () => {
       let extension: string | undefined
       try {
         extension = hasBlossomScheme(src)
-          ? parseBlossomUri(src)?.extension
+          ? blossomService.getUriMetadata(src)?.extension
           : new URL(src).pathname.split('.').pop()?.toLowerCase()
       } catch {
         // ignore
@@ -104,44 +102,27 @@ export default function MediaPlayer({
         return
       }
 
-      if (hasBlossomScheme(src)) {
-        const download = acquireBlossomUri(src, pubkey, allowInsecureConnection)
-        release = download.release
-        const url = await download.result
-        if (cancelled) return
-        const info = url && (await probeMediaType(url))
-        if (cancelled) return
-        if (info) setDetectedMedia({ src, pubkey, info })
-        else setError(true)
-        return
-      }
-
-      let probeUrl = pubkey ? await blossomService.getValidUrl(src, pubkey) : src
-      if (cancelled) return
-
-      while (!cancelled) {
+      const source = { pubkey, allowInsecure: allowInsecureConnection }
+      let probeUrl = await blossomService.getValidUrl(src, pubkey, allowInsecureConnection)
+      while (!cancelled && probeUrl) {
         const info = await probeMediaType(probeUrl)
         if (cancelled) return
         if (info) {
           setDetectedMedia({ src, pubkey, info })
-          blossomService.markAsSuccess(src, probeUrl)
+          blossomService.markAsSuccess(src, probeUrl, source)
           return
         }
-        const nextUrl = pubkey ? await blossomService.tryNextUrl(src) : null
-        if (cancelled) return
-        if (!nextUrl) {
-          setError(true)
-          return
-        }
-        probeUrl = nextUrl
+        if (!pubkey && !hasBlossomScheme(src)) break
+        probeUrl =
+          (await blossomService.tryNextUrl(src, { ...source, failedUrl: probeUrl })) ?? undefined
       }
+      if (!cancelled) setError(true)
     }
 
     detect()
 
     return () => {
       cancelled = true
-      release?.()
     }
   }, [src, pubkey, display, mustLoad, allowInsecureConnection])
 
