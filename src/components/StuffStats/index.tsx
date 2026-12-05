@@ -1,4 +1,3 @@
-import { useStuff } from '@/hooks/useStuff'
 import { cn } from '@/lib/utils'
 import { useNostr } from '@/providers/NostrProvider'
 import { useScreenSize } from '@/providers/ScreenSizeProvider'
@@ -34,13 +33,21 @@ export default function StuffStats({
   const { isSmallScreen } = useScreenSize()
   const { pubkey } = useNostr()
   const [loading, setLoading] = useState(false)
-  const { event } = useStuff(stuff)
 
   useEffect(() => {
-    if (!fetchIfNotExisting) return
+    if (!fetchIfNotExisting) {
+      setLoading(false)
+      return
+    }
+    let cancelled = false
     setLoading(true)
-    stuffStatsService.fetchStuffStats(stuff, pubkey).finally(() => setLoading(false))
-  }, [event, fetchIfNotExisting])
+    stuffStatsService.fetchStuffStats(stuff, pubkey).finally(() => {
+      if (!cancelled) setLoading(false)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [stuff, pubkey, fetchIfNotExisting])
 
   // Keep action buttons mounted across breakpoints: reply/quote composers own
   // their draft state below these buttons, even though they render in portals.
