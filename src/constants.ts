@@ -8,6 +8,8 @@ import {
 
 export const JUMBLE_API_BASE_URL = 'https://api.jumble.social'
 
+export const SLOW_POW_WARNING_THRESHOLD = 20
+
 export const JUMBLE_BLOSSOM_SERVER = 'https://blossom.jumble.social/'
 
 export const RECOMMENDED_BLOSSOM_SERVERS = [

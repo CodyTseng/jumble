@@ -1,7 +1,9 @@
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
+import { SLOW_POW_WARNING_THRESHOLD } from '@/constants'
 import storage from '@/services/local-storage.service'
+import { TriangleAlert } from 'lucide-react'
 import { Dispatch, SetStateAction, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -27,6 +29,7 @@ export default function PostOptions({
   const { t } = useTranslation()
   const id = useId()
   const [rememberPow, setRememberPow] = useState(storage.getDefaultMinPow() !== null)
+  const showPowWarning = minPow > SLOW_POW_WARNING_THRESHOLD
 
   if (!show) return null
 
@@ -104,6 +107,17 @@ export default function PostOptions({
           step={1}
           disabled={posting}
         />
+        <div role="status" className="empty:sr-only">
+          {showPowWarning && (
+            <p className="text-muted-foreground flex items-start gap-2 text-xs">
+              <TriangleAlert
+                className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+                aria-hidden
+              />
+              {t('Computing proof of work may take a long time.')}
+            </p>
+          )}
+        </div>
       </div>
     </div>
   )

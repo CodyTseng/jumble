@@ -7,6 +7,9 @@ import PrimaryPageLayout from '@/layouts/PrimaryPageLayout'
 import SecondaryPageLayout from '@/layouts/SecondaryPageLayout'
 import { TLongFormDraft } from '@/types/long-form-draft'
 import { createLongFormArticleDraftEvent } from '@/lib/draft-event'
+import { PublishAttempt } from '@/lib/publish-attempt'
+import { showPublishToast } from '@/lib/publish-toast'
+import longFormDraftService from '@/services/long-form-draft.service'
 
 type ControlProps = {
   children?: React.ReactNode
@@ -71,8 +74,15 @@ vi.mock('@/services/local-storage.service', () => ({
   default: { getAddClientTag: () => false, getDefaultMinPow: () => 12 }
 }))
 vi.mock('@/services/long-form-draft.service', () => ({
-  default: { delete: vi.fn(), list: () => [], save: vi.fn() }
+  default: {
+    delete: vi.fn(),
+    list: () => [],
+    save: vi.fn(),
+    isPublishing: () => false,
+    reserveForPublish: () => vi.fn()
+  }
 }))
+vi.mock('@/lib/publish-toast', () => ({ showPublishToast: vi.fn() }))
 vi.mock('@/lib/draft-event', () => ({
   createLongFormArticleDraftEvent: vi.fn(() => ({ content: '', tags: [], kind: 30023 }))
 }))
@@ -175,6 +185,7 @@ describe('LongFormEditorPage mention activation', () => {
       expect(mocks.publish).toHaveBeenCalledOnce()
       expect(mocks.publish.mock.calls[0][1]).toEqual({
         minPow: 12,
+        attempt: expect.any(PublishAttempt),
         additionalRelayUrls: [],
         specifiedRelayUrls: undefined
       })
@@ -223,9 +234,46 @@ describe('LongFormEditorPage mention activation', () => {
     )
     expect(mocks.publish.mock.calls[0][1]).toEqual({
       minPow: 18,
+      attempt: expect.any(PublishAttempt),
       additionalRelayUrls: [relay],
       specifiedRelayUrls: [relay]
     })
+  })
+
+  it('hands sending to a cancellable toast and keeps the saved article when cancelled', async () => {
+    mocks.initialDraft = {
+      identifier: 'article-to-cancel',
+      title: 'Title',
+      content: 'Content',
+      summary: '',
+      image: '',
+      tags: [],
+      createdAt: 123,
+      updatedAt: 123
+    }
+    mocks.publish.mockImplementation(async (_event, { attempt }: { attempt: PublishAttempt }) => {
+      await new Promise((_resolve, reject) => {
+        attempt.signal.addEventListener('abort', () => reject(attempt.signal.reason), {
+          once: true
+        })
+      })
+    })
+    renderToString(createElement(LongFormEditorPage))
+    const controls = vi.mocked(PrimaryPageLayout).mock.calls[0][0].controls as React.ReactElement<{
+      children: React.ReactElement<ControlProps>[]
+    }>
+    const settings = controls.props.children.find((child) => child?.type === mocks.publishSettings)!
+    const sending = settings.props.onPublish()
+    const notification = vi.mocked(showPublishToast).mock.lastCall![0]
+    await Promise.resolve()
+
+    expect(longFormDraftService.save).toHaveBeenCalledWith(expect.any(String), mocks.initialDraft)
+    expect(notification.attempt?.cancel()).toBe(true)
+    notification.onCancel?.()
+    await sending
+
+    expect(longFormDraftService.delete).not.toHaveBeenCalled()
+    expect(mocks.pop).not.toHaveBeenCalled()
   })
 
   it('does not publish a protected article without explicit relays', async () => {

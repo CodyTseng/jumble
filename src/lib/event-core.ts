@@ -1,9 +1,7 @@
 import { EMBEDDED_MENTION_REGEX, ExtendedKind } from '@/constants'
 import { TImetaInfo } from '@/types'
 import { LRUCache } from 'lru-cache'
-import { sha256 } from '@noble/hashes/sha2.js'
-import { bytesToHex } from '@noble/hashes/utils.js'
-import { Event, kinds, nip19, UnsignedEvent } from 'nostr-tools'
+import { Event, kinds, nip19 } from 'nostr-tools'
 import {
   generateBech32IdFromATag,
   generateBech32IdFromETag,
@@ -24,25 +22,6 @@ export {
 const EVENT_EMBEDDED_NOTES_CACHE = new LRUCache<string, string[]>({ max: 10000 })
 const EVENT_EMBEDDED_PUBKEYS_CACHE = new LRUCache<string, string[]>({ max: 10000 })
 const EVENT_IS_REPLY_NOTE_CACHE = new LRUCache<string, boolean>({ max: 10000 })
-
-const utf8Encoder = new TextEncoder()
-
-// Count leading zero bits directly on the sha256 bytes so the mining loop can
-// skip bytesToHex on every failed candidate. nostr-tools has the same helper
-// internally but does not export it.
-function getPowFromBytes(hash: Uint8Array): number {
-  let count = 0
-  for (let i = 0; i < hash.length; i++) {
-    const byte = hash[i]
-    if (byte === 0) {
-      count += 8
-    } else {
-      count += Math.clz32(byte) - 24
-      break
-    }
-  }
-  return count
-}
 
 export function isNsfwEvent(event: Event) {
   return event.tags.some(
@@ -397,59 +376,6 @@ export function createFakeEvent(event: Partial<Event>): Event {
     sig: '',
     ...event
   }
-}
-
-export async function minePow(
-  unsigned: UnsignedEvent,
-  difficulty: number
-): Promise<Omit<Event, 'sig'>> {
-  let count = 0
-
-  const event = unsigned as Omit<Event, 'sig'>
-  const tag = ['nonce', count.toString(), difficulty.toString()]
-
-  event.tags.push(tag)
-
-  return new Promise((resolve) => {
-    const mine = () => {
-      let iterations = 0
-
-      while (iterations < 1000) {
-        const now = Math.floor(new Date().getTime() / 1000)
-
-        if (now !== event.created_at) {
-          count = 0
-          event.created_at = now
-        }
-
-        tag[1] = (++count).toString()
-        const hash = sha256(
-          utf8Encoder.encode(
-            JSON.stringify([
-              0,
-              event.pubkey,
-              event.created_at,
-              event.kind,
-              event.tags,
-              event.content
-            ])
-          )
-        )
-
-        if (getPowFromBytes(hash) >= difficulty) {
-          event.id = bytesToHex(hash)
-          resolve(event)
-          return
-        }
-
-        iterations++
-      }
-
-      setTimeout(mine, 0)
-    }
-
-    mine()
-  })
 }
 
 // Legacy compare function for sorting compatibility

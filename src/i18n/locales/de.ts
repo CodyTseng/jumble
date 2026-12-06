@@ -1357,6 +1357,8 @@ export default {
     'Saved commands': 'Gespeicherte Befehle',
     Unsave: 'Speicherung aufheben',
     'No saved commands yet': 'Noch keine gespeicherten Befehle',
-    'Could not update saved commands': 'Gespeicherte Befehle konnten nicht aktualisiert werden'
+    'Could not update saved commands': 'Gespeicherte Befehle konnten nicht aktualisiert werden',
+    'Computing proof of work may take a long time.':
+      'Die Berechnung des Arbeitsnachweises kann lange dauern.'
   }
 }

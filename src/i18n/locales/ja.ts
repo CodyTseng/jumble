@@ -1335,6 +1335,8 @@ export default {
     'Saved commands': '保存済みのコマンド',
     Unsave: '保存を解除',
     'No saved commands yet': '保存済みのコマンドはまだありません',
-    'Could not update saved commands': '保存済みのコマンドを更新できませんでした'
+    'Could not update saved commands': '保存済みのコマンドを更新できませんでした',
+    'Computing proof of work may take a long time.':
+      'プルーフオブワークの計算には時間がかかることがあります。'
   }
 }

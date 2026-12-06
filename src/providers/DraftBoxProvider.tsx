@@ -1,9 +1,12 @@
-import { toastPromise } from '@/lib/toast'
+import { formatPubkey } from '@/lib/pubkey'
+import type { PublishAttempt } from '@/lib/publish-attempt'
+import { showPublishToast } from '@/lib/publish-toast'
 import { useNostr } from '@/providers/NostrProvider'
-import postDraftService, { useMiningDifficulty } from '@/services/post-draft.service'
+import postDraftService from '@/services/post-draft.service'
 import { TPostDraft, TPostDraftStatus } from '@/types/post-draft'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 type TDraftBoxContext = {
   open: boolean
@@ -22,14 +25,6 @@ const DraftBoxContext = createContext<TDraftBoxContext | undefined>(undefined)
 // Slightly longer than the drawer/dialog close animation (~150ms).
 const DRAFT_BOX_CLOSE_MS = 200
 
-function PublishLoadingMessage({ id }: { id: string }) {
-  const { t } = useTranslation()
-  const minPow = useMiningDifficulty(id)
-  return minPow === undefined
-    ? t('Sending...')
-    : t('Computing PoW (difficulty {{minPow}})...', { minPow })
-}
-
 export function useDraftBox(): TDraftBoxContext {
   const ctx = useContext(DraftBoxContext)
   if (!ctx) throw new Error('useDraftBox must be used within DraftBoxProvider')
@@ -39,6 +34,8 @@ export function useDraftBox(): TDraftBoxContext {
 export function DraftBoxProvider({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation()
   const { pubkey } = useNostr()
+  const currentPubkey = useRef(pubkey)
+  currentPubkey.current = pubkey
   const [open, setOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<TPostDraftStatus>('draft')
   const [editingDraft, setEditingDraft] = useState<TPostDraft | undefined>(undefined)
@@ -87,7 +84,17 @@ export function DraftBoxProvider({ children }: { children: React.ReactNode }) {
 
   const startEditingDraft = useCallback(
     (draft: TPostDraft) => {
-      closeBoxThen(() => setEditingDraft(draft))
+      if (postDraftService.isSending(draft.id)) return
+      closeBoxThen(() => {
+        const current = postDraftService.get(draft.id)
+        if (
+          current?.status === 'draft' &&
+          current.pubkey === currentPubkey.current &&
+          !postDraftService.isSending(draft.id)
+        ) {
+          setEditingDraft(current)
+        }
+      })
     },
     [closeBoxThen]
   )
@@ -112,20 +119,31 @@ export function DraftBoxProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const onStart = (e: Event) => {
-      const { id, promise } = (e as CustomEvent).detail as { id: string; promise: Promise<unknown> }
-      toastPromise(promise, {
-        loading: <PublishLoadingMessage id={id} />,
+      const { id, promise, attempt } = (e as CustomEvent).detail as {
+        id: string
+        promise: Promise<unknown>
+        attempt?: PublishAttempt
+      }
+      const openDraft = (event?: React.MouseEvent<HTMLButtonElement>) => {
+        const draft = postDraftService.get(id)
+        if (!draft) return
+        if (draft.pubkey !== currentPubkey.current) {
+          event?.preventDefault()
+          toast.info(t('Switch account'), {
+            id: `draft-owner-${id}`,
+            description: formatPubkey(draft.pubkey)
+          })
+          return
+        }
+        openDraftBox(draft.status === 'failed' ? 'failed' : 'draft')
+      }
+      showPublishToast({
+        promise,
+        attempt,
         success: t('Post successful'),
-        // Keep the toast short and calm: the per-relay reasons are saved on the
-        // failed draft and shown there, so we only point the user to it.
-        error: () => ({
-          message: t('Failed to post'),
-          duration: Infinity,
-          action: {
-            label: t('Open drafts'),
-            onClick: () => openDraftBox('failed')
-          }
-        })
+        failure: () => t('Failed to post'),
+        onCancel: () => openDraft(),
+        openDrafts: openDraft
       })
     }
     postDraftService.addEventListener('publish-start', onStart)

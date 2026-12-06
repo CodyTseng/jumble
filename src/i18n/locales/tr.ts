@@ -1340,6 +1340,7 @@ export default {
     'Saved commands': 'Kaydedilen komutlar',
     Unsave: 'Kaydı kaldır',
     'No saved commands yet': 'Henüz kaydedilmiş komut yok',
-    'Could not update saved commands': 'Kaydedilen komutlar güncellenemedi'
+    'Could not update saved commands': 'Kaydedilen komutlar güncellenemedi',
+    'Computing proof of work may take a long time.': 'Proof of Work hesaplaması uzun sürebilir.'
   }
 }

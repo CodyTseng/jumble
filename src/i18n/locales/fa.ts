@@ -1335,6 +1335,7 @@ export default {
     'Saved commands': 'فرمان\u200cهای ذخیره\u200cشده',
     Unsave: 'لغو ذخیره',
     'No saved commands yet': 'هنوز فرمانی ذخیره نشده است',
-    'Could not update saved commands': 'به\u200cروزرسانی فرمان\u200cهای ذخیره\u200cشده ممکن نبود'
+    'Could not update saved commands': 'به\u200cروزرسانی فرمان\u200cهای ذخیره\u200cشده ممکن نبود',
+    'Computing proof of work may take a long time.': 'محاسبه اثبات کار ممکن است زمان زیادی ببرد.'
   }
 }

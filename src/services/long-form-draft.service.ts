@@ -2,13 +2,29 @@ import { StorageKey } from '@/constants'
 import { createLongFormDraftFromEvent } from '@/lib/long-form-article'
 import { randomString } from '@/lib/random'
 import { TLongFormDraft } from '@/types/long-form-draft'
-import { Event } from 'nostr-tools'
+import type { Event as NostrEvent } from 'nostr-tools'
 
 type TStoredDraftMap = Record<string, TLongFormDraft[] | TLongFormDraft>
 type TDraftMap = Record<string, TLongFormDraft[]>
 
-class LongFormDraftService {
-  startEditing(event: Event): TLongFormDraft {
+class LongFormDraftService extends EventTarget {
+  private publishing = new Set<string>()
+
+  reserveForPublish(pubkey: string, identifier: string): (() => void) | undefined {
+    const key = JSON.stringify([pubkey, identifier])
+    if (this.publishing.has(key)) return
+    this.publishing.add(key)
+    this.dispatchEvent(new Event('publish-change'))
+    return () => {
+      if (this.publishing.delete(key)) this.dispatchEvent(new Event('publish-change'))
+    }
+  }
+
+  isPublishing(pubkey: string, identifier: string): boolean {
+    return this.publishing.has(JSON.stringify([pubkey, identifier]))
+  }
+
+  startEditing(event: NostrEvent): TLongFormDraft {
     const articleDraft = createLongFormDraftFromEvent(event)
     const savedDraft = this.get(event.pubkey, articleDraft.identifier)
     if (savedDraft?.sourceEventId === event.id) {
@@ -35,7 +51,7 @@ class LongFormDraftService {
   }
 
   list(pubkey: string): TLongFormDraft[] {
-    return [...(this.read()[pubkey] ?? [])].sort((a, b) => b.updatedAt - a.updatedAt)
+    return (this.read()[pubkey] ?? []).sort((a, b) => b.updatedAt - a.updatedAt)
   }
 
   get(pubkey: string, identifier: string): TLongFormDraft | undefined {

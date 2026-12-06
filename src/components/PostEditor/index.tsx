@@ -64,6 +64,7 @@ export default function PostEditor({
     if (!open || !pubkey || !parentStuff || highlightedText) return undefined
     return postDraftService.findDraftForParent(pubkey, parentStuff)
   }, [initialDraft, open, pubkey, parentStuff, highlightedText])
+  const effectiveHighlightedText = highlightedText ?? resolvedInitialDraft?.highlightedText
   // What to run once the "save as draft?" question is resolved. Receives the
   // saved draft id when the user chose to save (undefined on discard).
   const pendingProceedRef = useRef<((savedId?: string) => void) | null>(null)
@@ -176,12 +177,12 @@ export default function PostEditor({
         onOpenDrafts={openDraftsFromEditor}
         onParentClick={navigateToParent}
         openFrom={openFrom}
-        highlightedText={highlightedText}
+        highlightedText={effectiveHighlightedText}
         initialDraft={resolvedInitialDraft}
         onOpenArticle={navigateToArticleEditor}
       />
     )
-  }, [highlightedText, resolvedInitialDraft])
+  }, [effectiveHighlightedText, resolvedInitialDraft])
 
   return (
     <>
@@ -195,7 +196,7 @@ export default function PostEditor({
             isSmallScreen ? 'h-dvh max-h-dvh' : 'max-h-[85dvh] max-w-2xl sm:rounded-2xl'
           )}
           bodyClassName="overflow-hidden"
-          title={highlightedText ? t('Create Highlight') : t('New Note')}
+          title={effectiveHighlightedText ? t('Create Highlight') : t('New Note')}
           onEscapeKeyDown={(e) => {
             if (postEditor.isSuggestionPopupOpen) {
               e.preventDefault()
@@ -206,7 +207,7 @@ export default function PostEditor({
           <DialogHeader className={cn('shrink-0 px-6 pt-6 pb-0', isSmallScreen && 'hidden')}>
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0 flex-1 text-lg leading-none font-semibold tracking-tight">
-                {highlightedText ? (
+                {effectiveHighlightedText ? (
                   t('Create Highlight')
                 ) : (
                   <Title parentStuff={effectiveParentStuff} />

@@ -15,6 +15,7 @@ import {
 } from '@/lib/event'
 import { getProfileFromEvent, getRelayListFromEvent } from '@/lib/event-metadata'
 import { formatPubkey, pubkeyToNpub } from '@/lib/pubkey'
+import type { PublishAttempt } from '@/lib/publish-attempt'
 import { getDefaultRelayUrls } from '@/lib/relay'
 import { isSameAccount } from '@/lib/account'
 import { isAndroid } from '@/lib/platform'
@@ -52,6 +53,10 @@ import { Nip55Signer } from './nip-55.signer'
 import { NostrConnectionSigner } from './nostrConnection.signer'
 import { NpubSigner } from './npub.signer'
 import { NsecSigner } from './nsec.signer'
+
+type TEventPublishOptions = TPublishOptions & {
+  attempt?: PublishAttempt
+}
 
 type TNostrContext = {
   isInitialized: boolean
@@ -96,7 +101,7 @@ type TNostrContext = {
   /**
    * Default publish the event to current relays, user's write relays and additional relays
    */
-  publish: (draftEvent: TDraftEvent, options?: TPublishOptions) => Promise<Event>
+  publish: (draftEvent: TDraftEvent, options?: TEventPublishOptions) => Promise<Event>
   attemptDelete: (targetEvent: Event) => Promise<void>
   signHttpAuth: (url: string, method: string) => Promise<string>
   signEvent: (draftEvent: TDraftEvent) => Promise<VerifiedEvent>
@@ -891,29 +896,49 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     return event as VerifiedEvent
   }
 
-  const publishSignedEvent = async (event: Event, options: TPublishOptions = {}) => {
+  const publishSignedEvent = async (
+    event: Event,
+    options: TPublishOptions = {},
+    beforeBroadcast?: () => void
+  ) => {
     const relays = await client.determineTargetRelays(event, options)
+    beforeBroadcast?.()
     await client.publishEvent(relays, event)
     return event
   }
 
   const publish = async (
     draftEvent: TDraftEvent,
-    { minPow = 0, ...options }: TPublishOptions = {}
+    { minPow = 0, attempt, ...options }: TEventPublishOptions = {}
   ) => {
     if (!account || !signer || account.signerType === 'npub') {
       throw new Error('You need to login first')
     }
 
+    const checkAttempt = () => {
+      attempt?.signal.throwIfAborted()
+      if (attempt && !isSameAccount(currentAccount.current, account)) {
+        throw new Error(t('Cancelled'))
+      }
+    }
+    checkAttempt()
     const draft = JSON.parse(JSON.stringify(draftEvent)) as TDraftEvent
     let event: VerifiedEvent
     if (minPow > 0) {
-      const unsignedEvent = await minePow({ ...draft, pubkey: account.pubkey }, minPow)
+      attempt?.setDifficulty(minPow)
+      const unsignedEvent = await minePow(
+        { ...draft, pubkey: account.pubkey },
+        minPow,
+        attempt?.signal
+      )
+      checkAttempt()
+      attempt?.setDifficulty()
       event = await signEvent(unsignedEvent)
     } else {
       event = await signEvent(draft)
     }
 
+    checkAttempt()
     if (event.kind !== kinds.Application && event.pubkey !== account.pubkey) {
       const eventAuthor = await client.fetchProfile(event.pubkey)
       const result = await dialogService.confirm(
@@ -927,7 +952,11 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    return publishSignedEvent(event, options)
+    checkAttempt()
+    return publishSignedEvent(event, options, () => {
+      checkAttempt()
+      attempt?.beginBroadcast()
+    })
   }
 
   const attemptDelete = async (targetEvent: Event) => {

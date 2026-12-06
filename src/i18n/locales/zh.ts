@@ -1326,6 +1326,7 @@ export default {
     'Saved commands': '已保存的命令',
     Unsave: '从已保存中移除',
     'No saved commands yet': '还没有保存的命令',
-    'Could not update saved commands': '无法更新已保存的命令'
+    'Could not update saved commands': '无法更新已保存的命令',
+    'Computing proof of work may take a long time.': '计算工作量证明可能需要较长时间。'
   }
 }
