@@ -1,4 +1,4 @@
-import { hasBlossomScheme } from './blossom-uri'
+import { BLOSSOM_URI_TOKEN, hasBlossomScheme } from './blossom-uri'
 import {
   EMBEDDED_EVENT_REGEX,
   EMBEDDED_MENTION_REGEX,
@@ -28,6 +28,7 @@ export type TEmbeddedNodeType =
   | 'url'
   | 'web-preview'
   | 'bare-url'
+  | 'blossom'
   | 'emoji'
   | 'invoice'
   | 'youtube'
@@ -140,8 +141,15 @@ export const EmbeddedLNInvoiceParser: TContentParser = {
   regex: LN_INVOICE_REGEX
 }
 
+// Match both in one pass so a server hint inside a Blossom reference and
+// a Blossom reference inside an HTTP URL stay part of their outer token.
+const CONTENT_LINK_TOKEN = new RegExp(
+  `${URL_REGEX.source}|${BLOSSOM_URI_TOKEN.source}`,
+  URL_REGEX.flags
+)
+
 export const EmbeddedUrlParser: TContentParser = (content: string) => {
-  const matches = content.matchAll(URL_REGEX)
+  const matches = content.matchAll(CONTENT_LINK_TOKEN)
   const result: TEmbeddedNode[] = []
   let lastIndex = 0
   for (const match of matches) {
@@ -166,13 +174,15 @@ export const EmbeddedUrlParser: TContentParser = (content: string) => {
     }
 
     let type: TEmbeddedNodeType = 'url'
-    if (isImage(url)) {
+    if (hasBlossomScheme(url)) {
+      type = 'blossom'
+    } else if (isImage(url)) {
       type = 'image'
     } else if (isMedia(url)) {
       type = 'media'
-    } else if (!hasBlossomScheme(url) && url.match(YOUTUBE_URL_REGEX)) {
+    } else if (url.match(YOUTUBE_URL_REGEX)) {
       type = 'youtube'
-    } else if (!hasBlossomScheme(url) && url.match(X_URL_REGEX)) {
+    } else if (url.match(X_URL_REGEX)) {
       type = 'x-post'
     }
 
@@ -228,7 +238,7 @@ export const EmbeddedBareDomainParser: TContentParser = (content: string) => {
   return result
 }
 
-export function parseContent(content: string, parsers: TContentParser[]) {
+function tokenizeContent(content: string, parsers: TContentParser[]) {
   let nodes: TEmbeddedNode[] = [{ type: 'text', data: content.trim() }]
 
   parsers.forEach((parser) => {
@@ -279,11 +289,27 @@ export function parseContent(content: string, parsers: TContentParser[]) {
       .filter((n) => n.data !== '')
   })
 
-  nodes = mergeConsecutiveTextNodes(nodes)
-  nodes = mergeConsecutiveImageNodes(nodes)
-  nodes = removeExtraNewlines(nodes)
-
   return nodes
+}
+
+function groupParsedNodes(nodes: TEmbeddedNode[]) {
+  return removeExtraNewlines(mergeConsecutiveImageNodes(mergeConsecutiveTextNodes(nodes)))
+}
+
+export function parseContent(content: string, parsers: TContentParser[]) {
+  return groupParsedNodes(tokenizeContent(content, parsers))
+}
+
+// Media renderers resolve Blossom nodes before grouping so they share the
+// existing galleries, layout and media visibility rules.
+export function parseContentForRendering(content: string, parsers: TContentParser[]) {
+  const nodes = tokenizeContent(content, parsers).map((node): TEmbeddedNode => {
+    if (node.type !== 'blossom') return node
+    if (isImage(node.data)) return { ...node, type: 'image' }
+    if (isMedia(node.data)) return { ...node, type: 'media' }
+    return node
+  })
+  return groupParsedNodes(nodes)
 }
 
 function mergeConsecutiveTextNodes(nodes: TEmbeddedNode[]) {

@@ -9,7 +9,7 @@ import {
   EmbeddedLegacyMentionParser,
   EmbeddedMentionParser,
   EmbeddedUrlParser,
-  parseContent
+  parseContentForRendering
 } from '@/lib/content-parser'
 import { getEventAuthorPubkey, isMentioningMutedUsers, isNsfwEvent } from '@/lib/event-core'
 import { summarizeFeed, TFeedSummaryItem } from '@/lib/feed-summary'
@@ -391,7 +391,7 @@ function PopularNote({ event }: { event: Event }) {
       }
     }
     let hasImage = false
-    const text = parseContent(event.content, [
+    const text = parseContentForRendering(event.content, [
       EmbeddedEventParser,
       EmbeddedMentionParser,
       EmbeddedUrlParser,

@@ -5,6 +5,7 @@ export const CONTENT_LAYOUT_CLASS_NAME = 'flex flex-col gap-2'
 const NODE_LAYOUTS = {
   text: 'inline',
   url: 'inline',
+  blossom: 'inline',
   'bare-url': 'inline',
   mention: 'inline',
   'nip-cd-invocation': 'inline',
@@ -30,8 +31,7 @@ export function isMediaContentNode(node: TEmbeddedNode) {
 }
 
 type TContentGroup =
-  | { type: 'inline'; nodes: TEmbeddedNode[] }
-  | { type: 'block'; node: TEmbeddedNode }
+  { type: 'inline'; nodes: TEmbeddedNode[] } | { type: 'block'; node: TEmbeddedNode }
 
 // Inline nodes share one text flow. Blocks become separate flex items; the
 // parent's gap provides spacing only between visible items, never at the ends.

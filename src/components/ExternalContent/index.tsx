@@ -2,7 +2,7 @@ import {
   EmbeddedHashtagParser,
   EmbeddedUrlParser,
   EmbeddedWebsocketUrlParser,
-  parseContent
+  parseContentForRendering
 } from '@/lib/content-parser'
 import { cn } from '@/lib/utils'
 import { useMemo } from 'react'
@@ -25,7 +25,7 @@ export default function ExternalContent({
   const nodes = useMemo(() => {
     if (!content) return []
 
-    return parseContent(content, [
+    return parseContentForRendering(content, [
       EmbeddedUrlParser,
       EmbeddedWebsocketUrlParser,
       EmbeddedHashtagParser
@@ -38,9 +38,11 @@ export default function ExternalContent({
 
   const node = nodes[0]
 
-  if (node.type === 'text') {
+  if (node.type === 'text' || node.type === 'blossom') {
     return (
-      <div className={cn('whitespace-pre-wrap text-wrap wrap-break-word', className)}>{content}</div>
+      <div className={cn('text-wrap wrap-break-word whitespace-pre-wrap', className)}>
+        {content}
+      </div>
     )
   }
 

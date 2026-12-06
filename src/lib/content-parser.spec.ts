@@ -12,7 +12,8 @@ import {
   EmbeddedMentionParser,
   EmbeddedUrlParser,
   EmbeddedWebsocketUrlParser,
-  parseContent
+  parseContent,
+  parseContentForRendering
 } from './content-parser'
 
 const PUBKEY = 'ee6ea13ab9fe5c4a68eaf9b1a34fe014a66b40117c50ee2a614f4cda959b6e74'
@@ -410,7 +411,7 @@ describe('Blossom URLs in note content', () => {
       parseContent(`Photo (${uri}), see example.com`, [...PARSERS, EmbeddedBareDomainParser])
     ).toEqual([
       { type: 'text', data: 'Photo (' },
-      { type: 'images', data: [uri] },
+      { type: 'blossom', data: uri },
       { type: 'text', data: '), see ' },
       { type: 'bare-url', data: 'example.com' }
     ])
@@ -419,10 +420,22 @@ describe('Blossom URLs in note content', () => {
   it('uses the reference extension and ignores filename parameters on non-media blobs', () => {
     const audio = `blossom:${'b'.repeat(64)}.mp3?xs=cdn.example.com`
     const document = `blossom:${'c'.repeat(64)}.bin?filename=photo.png`
-    expect(
-      types(`${audio}
-${document}`)
-    ).toEqual(['media', 'text', 'url'])
+    const content = `${audio}
+${document}`
+    expect(types(content)).toEqual(['blossom', 'text', 'blossom'])
+    expect(parseContentForRendering(content, PARSERS)).toEqual([
+      { type: 'media', data: audio },
+      { type: 'text', data: '\n' },
+      { type: 'blossom', data: document }
+    ])
+  })
+
+  it('groups Blossom and HTTP images in the same gallery at render time', () => {
+    const blossom = `blossom:${'a'.repeat(64)}.png?xs=cdn.example.com`
+    const http = 'https://example.com/photo.png'
+    expect(parseContentForRendering(`${http} ${blossom}`, PARSERS)).toEqual([
+      { type: 'images', data: [http, blossom] }
+    ])
   })
 
   it('leaves ordinary blossom: prose and a malformed reference alone', () => {

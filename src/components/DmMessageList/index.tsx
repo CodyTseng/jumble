@@ -34,7 +34,7 @@ import {
   EmbeddedUrlParser,
   EmbeddedWebsocketUrlParser,
   TEmbeddedNode,
-  parseContent
+  parseContentForRendering
 } from '@/lib/content-parser'
 import { canHover } from '@/lib/device'
 import { getEmojiInfosFromEmojiTags, getImetaInfoFromImetaTag } from '@/lib/tag'
@@ -1084,7 +1084,7 @@ function DmContent({
   const { allImages, segments, isEmojiOnly } = useMemo(() => {
     if (!content) return { allImages: [], segments: [], isEmojiOnly: false }
 
-    const nodes = parseContent(content, [
+    const nodes = parseContentForRendering(content, [
       EmbeddedEventParser,
       EmbeddedMentionParser,
       EmbeddedUrlParser,
@@ -1212,7 +1212,8 @@ function DmContent({
             >
               {seg.nodes.map((node, ni) => {
                 if (node.type === 'text') return node.data
-                if (node.type === 'url') return <ExternalLink url={node.data} key={ni} />
+                if (node.type === 'url' || node.type === 'blossom')
+                  return <ExternalLink url={node.data} key={ni} />
                 if (node.type === 'mention')
                   return <EmbeddedMention key={ni} userId={node.data.split(':')[1]} />
                 if (node.type === 'hashtag') return <EmbeddedHashtag hashtag={node.data} key={ni} />
