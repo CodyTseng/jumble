@@ -28,7 +28,6 @@ export type TEmbeddedNodeType =
   | 'url'
   | 'web-preview'
   | 'bare-url'
-  | 'blossom'
   | 'emoji'
   | 'invoice'
   | 'youtube'
@@ -174,15 +173,13 @@ export const EmbeddedUrlParser: TContentParser = (content: string) => {
     }
 
     let type: TEmbeddedNodeType = 'url'
-    if (hasBlossomScheme(url)) {
-      type = 'blossom'
-    } else if (isImage(url)) {
+    if (isImage(url)) {
       type = 'image'
     } else if (isMedia(url)) {
       type = 'media'
-    } else if (url.match(YOUTUBE_URL_REGEX)) {
+    } else if (!hasBlossomScheme(url) && url.match(YOUTUBE_URL_REGEX)) {
       type = 'youtube'
-    } else if (url.match(X_URL_REGEX)) {
+    } else if (!hasBlossomScheme(url) && url.match(X_URL_REGEX)) {
       type = 'x-post'
     }
 
@@ -238,7 +235,7 @@ export const EmbeddedBareDomainParser: TContentParser = (content: string) => {
   return result
 }
 
-function tokenizeContent(content: string, parsers: TContentParser[]) {
+export function parseContent(content: string, parsers: TContentParser[]) {
   let nodes: TEmbeddedNode[] = [{ type: 'text', data: content.trim() }]
 
   parsers.forEach((parser) => {
@@ -289,27 +286,11 @@ function tokenizeContent(content: string, parsers: TContentParser[]) {
       .filter((n) => n.data !== '')
   })
 
+  nodes = mergeConsecutiveTextNodes(nodes)
+  nodes = mergeConsecutiveImageNodes(nodes)
+  nodes = removeExtraNewlines(nodes)
+
   return nodes
-}
-
-function groupParsedNodes(nodes: TEmbeddedNode[]) {
-  return removeExtraNewlines(mergeConsecutiveImageNodes(mergeConsecutiveTextNodes(nodes)))
-}
-
-export function parseContent(content: string, parsers: TContentParser[]) {
-  return groupParsedNodes(tokenizeContent(content, parsers))
-}
-
-// Media renderers resolve Blossom nodes before grouping so they share the
-// existing galleries, layout and media visibility rules.
-export function parseContentForRendering(content: string, parsers: TContentParser[]) {
-  const nodes = tokenizeContent(content, parsers).map((node): TEmbeddedNode => {
-    if (node.type !== 'blossom') return node
-    if (isImage(node.data)) return { ...node, type: 'image' }
-    if (isMedia(node.data)) return { ...node, type: 'media' }
-    return node
-  })
-  return groupParsedNodes(nodes)
 }
 
 function mergeConsecutiveTextNodes(nodes: TEmbeddedNode[]) {

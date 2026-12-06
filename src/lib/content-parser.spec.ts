@@ -12,8 +12,7 @@ import {
   EmbeddedMentionParser,
   EmbeddedUrlParser,
   EmbeddedWebsocketUrlParser,
-  parseContent,
-  parseContentForRendering
+  parseContent
 } from './content-parser'
 
 const PUBKEY = 'ee6ea13ab9fe5c4a68eaf9b1a34fe014a66b40117c50ee2a614f4cda959b6e74'
@@ -411,19 +410,19 @@ describe('Blossom URLs in note content', () => {
       parseContent(`Photo (${uri}), see example.com`, [...PARSERS, EmbeddedBareDomainParser])
     ).toEqual([
       { type: 'text', data: 'Photo (' },
-      { type: 'blossom', data: uri },
+      { type: 'images', data: [uri] },
       { type: 'text', data: '), see ' },
       { type: 'bare-url', data: 'example.com' }
     ])
   })
 
   it.each(['https://cdn.example/a(b)', 'https://[2001:db8::1]'])(
-    'keeps the server hint %s inside the Blossom node',
+    'keeps the server hint %s in the parsed image URI',
     (server) => {
       const uri = `blossom:${'a'.repeat(64)}.png?xs=${server}&xs=backup.example`
       expect(parse(`(${uri}).`)).toEqual([
         { type: 'text', data: '(' },
-        { type: 'blossom', data: uri },
+        { type: 'images', data: [uri] },
         { type: 'text', data: ').' }
       ])
     }
@@ -434,20 +433,17 @@ describe('Blossom URLs in note content', () => {
     const document = `blossom:${'c'.repeat(64)}.bin?filename=photo.png`
     const content = `${audio}
 ${document}`
-    expect(types(content)).toEqual(['blossom', 'text', 'blossom'])
-    expect(parseContentForRendering(content, PARSERS)).toEqual([
+    expect(parse(content)).toEqual([
       { type: 'media', data: audio },
       { type: 'text', data: '\n' },
-      { type: 'blossom', data: document }
+      { type: 'url', data: document }
     ])
   })
 
-  it('groups Blossom and HTTP images in the same gallery at render time', () => {
+  it('groups Blossom and HTTP images in the same gallery', () => {
     const blossom = `blossom:${'a'.repeat(64)}.png?xs=cdn.example.com`
     const http = 'https://example.com/photo.png'
-    expect(parseContentForRendering(`${http} ${blossom}`, PARSERS)).toEqual([
-      { type: 'images', data: [http, blossom] }
-    ])
+    expect(parse(`${http} ${blossom}`)).toEqual([{ type: 'images', data: [http, blossom] }])
   })
 
   it('leaves ordinary blossom: prose and a malformed reference alone', () => {

@@ -5,7 +5,6 @@ export const CONTENT_LAYOUT_CLASS_NAME = 'flex flex-col gap-2'
 const NODE_LAYOUTS = {
   text: 'inline',
   url: 'inline',
-  blossom: 'inline',
   'bare-url': 'inline',
   mention: 'inline',
   'nip-cd-invocation': 'inline',

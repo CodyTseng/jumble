@@ -1,8 +1,9 @@
+import { hasBlossomScheme } from '@/lib/blossom-uri'
 import {
   EmbeddedHashtagParser,
   EmbeddedUrlParser,
   EmbeddedWebsocketUrlParser,
-  parseContentForRendering
+  parseContent
 } from '@/lib/content-parser'
 import { cn } from '@/lib/utils'
 import { useMemo } from 'react'
@@ -25,7 +26,7 @@ export default function ExternalContent({
   const nodes = useMemo(() => {
     if (!content) return []
 
-    return parseContentForRendering(content, [
+    return parseContent(content, [
       EmbeddedUrlParser,
       EmbeddedWebsocketUrlParser,
       EmbeddedHashtagParser
@@ -38,7 +39,7 @@ export default function ExternalContent({
 
   const node = nodes[0]
 
-  if (node.type === 'text' || node.type === 'blossom') {
+  if (node.type === 'text' || (node.type === 'url' && hasBlossomScheme(node.data))) {
     return (
       <div className={cn('text-wrap wrap-break-word whitespace-pre-wrap', className)}>
         {content}

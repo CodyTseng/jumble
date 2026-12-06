@@ -1,3 +1,4 @@
+import { hasBlossomScheme } from '@/lib/blossom-uri'
 import type { TEmbeddedNode } from '@/lib/content-parser'
 import { isBlockContentNode } from './node-layout'
 
@@ -25,7 +26,7 @@ export function insertParagraphLinkPreviews(nodes: TEmbeddedNode[]): TEmbeddedNo
         flushPreview()
       }
       result.push(node)
-      if (node.type === 'url') pendingUrl = node.data
+      if (node.type === 'url' && !hasBlossomScheme(node.data)) pendingUrl = node.data
     }
   }
 

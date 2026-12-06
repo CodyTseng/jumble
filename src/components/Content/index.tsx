@@ -11,7 +11,7 @@ import {
   EmbeddedMentionParser,
   EmbeddedUrlParser,
   EmbeddedWebsocketUrlParser,
-  parseContentForRendering,
+  parseContent,
   TEmbeddedNode
 } from '@/lib/content-parser'
 import { getImetaInfosFromEvent } from '@/lib/event'
@@ -85,7 +85,7 @@ export default function Content({
   const { nodes, allImages, emojiInfos, hiddenMediaCount, imetaInfos } = useMemo(() => {
     if (!resolvedContent || isMarkdown) return {}
 
-    const nodes = parseContentForRendering(resolvedContent, [
+    const nodes = parseContent(resolvedContent, [
       (text) =>
         invocation
           ? [
@@ -273,7 +273,7 @@ export default function Content({
         />
       )
     }
-    if (node.type === 'url' || node.type === 'blossom') {
+    if (node.type === 'url') {
       return <ExternalLink url={node.data} key={index} />
     }
     if (node.type === 'bare-url') {

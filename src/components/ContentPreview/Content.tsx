@@ -5,7 +5,7 @@ import {
   EmbeddedLegacyMentionParser,
   EmbeddedMentionParser,
   EmbeddedUrlParser,
-  parseContentForRendering
+  parseContent
 } from '@/lib/content-parser'
 import { cn } from '@/lib/utils'
 import { TEmoji } from '@/types'
@@ -25,7 +25,7 @@ export default function Content({
 }) {
   const { t } = useTranslation()
   const nodes = useMemo(() => {
-    return parseContentForRendering(content, [
+    return parseContent(content, [
       EmbeddedEventParser,
       EmbeddedMentionParser,
       EmbeddedUrlParser,

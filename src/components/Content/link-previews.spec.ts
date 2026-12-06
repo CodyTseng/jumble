@@ -78,7 +78,7 @@ it('keeps a non-media Blossom reference intact without replacing a web preview',
   expect(parse(`${firstUrl} ${uri}`)).toEqual([
     { type: 'url', data: firstUrl },
     { type: 'text', data: ' ' },
-    { type: 'blossom', data: uri },
+    { type: 'url', data: uri },
     { type: 'web-preview', data: firstUrl }
   ])
 })
