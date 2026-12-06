@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { TPostTargetItem } from '@/types'
 import { act, createElement, useState } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -63,20 +64,20 @@ afterEach(async () => {
 })
 
 function Selector({
-  protectedPost = false,
-  openFrom
+  openFrom,
+  initialItems
 }: {
-  protectedPost?: boolean
   openFrom?: string[]
+  initialItems?: TPostTargetItem[]
 }) {
-  const [isProtected, setIsProtected] = useState(protectedPost)
+  const [isProtected, setIsProtected] = useState(false)
   const [relays, setRelays] = useState<string[]>([])
   return createElement(
     'div',
     null,
     createElement(PostRelaySelector, {
-      isProtected,
       openFrom,
+      initialItems,
       onProtectedSuggestionChange: (suggested: boolean) => {
         if (suggested) setIsProtected(true)
       },
@@ -111,37 +112,59 @@ describe.each([false, true])('post relay selector (small screen: %s)', (small) =
   })
 
   it.each([false, true])(
-    'shows a static summary when the only relay set is empty (protected: %s)',
-    async (protectedPost) => {
-      options.sets = [{ id: 'empty', name: 'Empty', relayUrls: [] }]
-      await act(() => root.render(createElement(Selector, { protectedPost })))
-      expect(container.textContent).toContain(
-        protectedPost ? 'No relays selected' : 'Optimal relays'
-      )
-      expect(container.querySelector('button')).toBeNull()
+    'shows a static summary when only optimal relays are available (empty set: %s)',
+    async (emptySet) => {
+      if (emptySet) options.sets = [{ id: 'empty', name: 'Empty', relayUrls: [] }]
+      await act(() => root.render(createElement(Selector)))
+      expect(container.querySelector('[title="Post to"]')?.textContent).toBe('Optimal relays')
+      expect(trigger()).toBeNull()
       expect(container.querySelector('output')?.value).toBe('[]')
     }
   )
 
-  it.each([false, true])(
-    'matches the final routing choice as users select and clear targets (protected: %s)',
-    async (protectedPost) => {
-      options.favorites = [relay]
-      options.sets = [
-        { id: 'empty', name: 'Empty', relayUrls: [] },
-        { id: 'two', name: 'Two', relayUrls: [relay, otherRelay] }
-      ]
-      await act(() => root.render(createElement(Selector, { protectedPost })))
+  it('lets users uncheck optimal relays after selecting a relay', async () => {
+    options.favorites = [relay]
+    options.sets = [{ id: 'empty', name: 'Empty', relayUrls: [] }]
+    await act(() => root.render(createElement(Selector)))
+    await openMenu()
+    expect(document.body.textContent).not.toContain('Empty')
+    await toggle('one.example')
+    expect(trigger()?.textContent).toBe('Optimal relays and 1 other relays')
+    expect(container.querySelector('output')?.dataset.protected).toBe('false')
+
+    await toggle('Optimal relays')
+    expect(trigger()?.textContent).toBe('one.example')
+    expect(container.querySelector('output')?.dataset.protected).toBe('true')
+    expect(container.querySelector('output')?.value).toBe(JSON.stringify([relay]))
+
+    await toggle('Optimal relays')
+    expect(trigger()?.textContent).toBe('Optimal relays and 1 other relays')
+  })
+
+  it('keeps the dropdown for a non-empty relay set without individual relays', async () => {
+    options.sets = [{ id: 'two', name: 'Two', relayUrls: [relay, otherRelay] }]
+    await act(() => root.render(createElement(Selector)))
+    await openMenu()
+    await toggle('Two (2)')
+    await toggle('Optimal relays')
+    expect(trigger()?.textContent).toBe('2 relays')
+    expect(container.querySelector('output')?.value).toBe(JSON.stringify([relay, otherRelay]))
+  })
+
+  it.each<{ item: TPostTargetItem; label: string }>([
+    { item: { type: 'relay', url: relay }, label: 'one.example' },
+    { item: { type: 'relaySet', id: 'removed', urls: [relay, otherRelay] }, label: '2 relays' }
+  ])(
+    'lets reopened drafts remove a saved target that is no longer available',
+    async ({ item, label }) => {
+      await act(() => root.render(createElement(Selector, { initialItems: [item] })))
+      expect(trigger()?.textContent).toBe(label)
       await openMenu()
-      await toggle('Two (2)')
-      await toggle('one.example')
-      expect(trigger()?.textContent).toBe(
-        protectedPost ? '2 relays' : 'Optimal relays and 2 other relays'
-      )
-      expect(JSON.parse(container.querySelector('output')!.value)).toEqual([relay, otherRelay])
-      await toggle('Two (2)')
-      await toggle('one.example')
-      expect(trigger()?.textContent).toBe(protectedPost ? 'No relays selected' : 'Optimal relays')
+      await toggle(label)
+      expect(trigger()?.textContent).toBe('No relays selected')
+      await toggle('Optimal relays')
+      expect(container.querySelector('[title="Post to"]')?.textContent).toBe('Optimal relays')
+      expect(trigger()).toBeNull()
       expect(container.querySelector('output')?.value).toBe('[]')
     }
   )

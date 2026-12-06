@@ -557,7 +557,6 @@ export default {
     'External Content': 'External Content',
     Highlight: 'Highlight',
     'Optimal relays and {{count}} other relays': 'Optimal relays and {{count}} other relays',
-    'Optimal relays and {{count}} other relays_one': 'Optimal relays and {{count}} other relay',
     'Low trust ranking ({{percentile}}%)': 'Low trust ranking ({{percentile}}%)',
     'Suspicious account (Trust score: {{percentile}}%)':
       'Suspicious account (Trust score: {{percentile}}%)',

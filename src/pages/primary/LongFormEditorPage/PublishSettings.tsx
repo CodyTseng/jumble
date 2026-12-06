@@ -89,7 +89,6 @@ export default function PublishSettings({
               <span className="text-sm font-medium">{t('Relays')}</span>
               <div className="max-w-56 min-w-0">
                 <PostRelaySelector
-                  isProtected={isProtectedEvent}
                   parentEvent={editEvent}
                   initialItems={draft.postTargetItems}
                   onProtectedSuggestionChange={(suggested) => {
@@ -135,6 +134,9 @@ export default function PublishSettings({
                 }}
               />
             </div>
+            {isProtectedEvent && !draft.additionalRelayUrls?.length && (
+              <p className="text-destructive text-xs">{t('No relays selected')}</p>
+            )}
           </div>
           <div className="px-4 py-4">
             <PostOptions

@@ -175,7 +175,7 @@ const PostContent = forwardRef<TPostContentHandle, Props>(function PostContent(
     }
   )
   const [minPow, setMinPow] = useState(initialDraft?.minPow ?? storage.getDefaultMinPow() ?? 0)
-  const userDismissedProtected = useRef(initialDraft?.isProtectedEvent === false)
+  const userDismissedProtected = useRef(false)
   const handleProtectedSuggestionChange = useCallback((suggested: boolean) => {
     if (suggested && !userDismissedProtected.current) {
       setIsProtectedEvent(true)
@@ -606,7 +606,6 @@ const PostContent = forwardRef<TPostContentHandle, Props>(function PostContent(
           </div>
           <div className="flex min-w-0 flex-1 justify-end">
             <PostRelaySelector
-              isProtected={isProtectedEvent}
               onProtectedSuggestionChange={handleProtectedSuggestionChange}
               setAdditionalRelayUrls={setAdditionalRelayUrls}
               parentEvent={parentEvent}
