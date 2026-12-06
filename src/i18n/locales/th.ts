@@ -1315,6 +1315,7 @@ export default {
     'Saved commands': 'คำสั่งที่บันทึกไว้',
     Unsave: 'ยกเลิกการบันทึก',
     'No saved commands yet': 'ยังไม่มีคำสั่งที่บันทึกไว้',
-    'Could not update saved commands': 'อัปเดตคำสั่งที่บันทึกไว้ไม่ได้'
+    'Could not update saved commands': 'อัปเดตคำสั่งที่บันทึกไว้ไม่ได้',
+    'Computing proof of work may take a long time.': 'การคำนวณหลักฐานการทำงานอาจใช้เวลานาน'
   }
 }

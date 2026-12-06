@@ -20,6 +20,25 @@ vi.mock('@/services/local-storage.service', () => ({
 describe('shared post options', () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it.each([
+    [20, false],
+    [21, true]
+  ])('shows the slow calculation hint at difficulty %i only when expected', (minPow, expected) => {
+    const html = renderToString(
+      createElement(PostOptions, {
+        show: true,
+        posting: false,
+        addClientTag: false,
+        setAddClientTag: vi.fn(),
+        isNsfw: false,
+        setIsNsfw: vi.fn(),
+        minPow,
+        setMinPow: vi.fn()
+      })
+    )
+    expect(html.includes('Computing proof of work may take a long time.')).toBe(expected)
+  })
+
   it('writes remembered PoW changes to the shared default and supports forgetting it', () => {
     const setMinPow = vi.fn()
     renderToString(

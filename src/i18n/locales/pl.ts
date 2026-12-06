@@ -1352,6 +1352,8 @@ export default {
     'Saved commands': 'Zapisane polecenia',
     Unsave: 'Usuń z zapisanych',
     'No saved commands yet': 'Brak zapisanych poleceń',
-    'Could not update saved commands': 'Nie można zaktualizować zapisanych poleceń'
+    'Could not update saved commands': 'Nie można zaktualizować zapisanych poleceń',
+    'Computing proof of work may take a long time.':
+      'Obliczenie dowodu pracy może zająć dużo czasu.'
   }
 }

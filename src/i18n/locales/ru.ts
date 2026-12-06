@@ -1343,6 +1343,8 @@ export default {
     'Saved commands': 'Сохранённые команды',
     Unsave: 'Убрать из сохранённых',
     'No saved commands yet': 'Пока нет сохранённых команд',
-    'Could not update saved commands': 'Не удалось обновить сохранённые команды'
+    'Could not update saved commands': 'Не удалось обновить сохранённые команды',
+    'Computing proof of work may take a long time.':
+      'Вычисление доказательства работы может занять много времени.'
   }
 }

@@ -1323,6 +1323,7 @@ export default {
     'Saved commands': 'الأوامر المحفوظة',
     Unsave: 'إلغاء الحفظ',
     'No saved commands yet': 'لا توجد أوامر محفوظة بعد',
-    'Could not update saved commands': 'تعذّر تحديث الأوامر المحفوظة'
+    'Could not update saved commands': 'تعذّر تحديث الأوامر المحفوظة',
+    'Computing proof of work may take a long time.': 'قد يستغرق حساب إثبات العمل وقتًا طويلًا.'
   }
 }

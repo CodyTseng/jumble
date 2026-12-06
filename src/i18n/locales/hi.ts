@@ -1335,6 +1335,8 @@ export default {
     'Saved commands': 'सहेजे गए कमांड',
     Unsave: 'सहेजे गए से हटाएँ',
     'No saved commands yet': 'अभी कोई कमांड सहेजा नहीं गया है',
-    'Could not update saved commands': 'सहेजे गए कमांड अपडेट नहीं हो सके'
+    'Could not update saved commands': 'सहेजे गए कमांड अपडेट नहीं हो सके',
+    'Computing proof of work may take a long time.':
+      'कार्य प्रमाण की गणना में काफ़ी समय लग सकता है।'
   }
 }

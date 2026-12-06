@@ -1346,6 +1346,8 @@ export default {
     'Saved commands': 'Comandos guardados',
     Unsave: 'Quitar de guardados',
     'No saved commands yet': 'Todavía no hay comandos guardados',
-    'Could not update saved commands': 'No se pudieron actualizar los comandos guardados'
+    'Could not update saved commands': 'No se pudieron actualizar los comandos guardados',
+    'Computing proof of work may take a long time.':
+      'Calcular la prueba de trabajo puede llevar mucho tiempo.'
   }
 }

@@ -1358,6 +1358,8 @@ export default {
     'Saved commands': 'Commandes enregistrées',
     Unsave: 'Retirer des éléments enregistrés',
     'No saved commands yet': 'Aucune commande enregistrée pour le moment',
-    'Could not update saved commands': 'Impossible de mettre à jour les commandes enregistrées'
+    'Could not update saved commands': 'Impossible de mettre à jour les commandes enregistrées',
+    'Computing proof of work may take a long time.':
+      'Le calcul de la preuve de travail peut prendre beaucoup de temps.'
   }
 }

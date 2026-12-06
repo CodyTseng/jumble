@@ -1,3 +1,4 @@
+import { SLOW_POW_WARNING_THRESHOLD } from '@/constants'
 import i18n from '@/i18n'
 import type { MouseEvent } from 'react'
 import { toast } from 'sonner'
@@ -28,6 +29,10 @@ export function showPublishToast({
         : i18n.t('Computing PoW (difficulty {{minPow}})...', { minPow }),
       {
         id,
+        description:
+          minPow !== undefined && minPow > SLOW_POW_WARNING_THRESHOLD
+            ? i18n.t('Computing proof of work may take a long time.')
+            : undefined,
         dismissible: !attempt?.canCancel,
         action: attempt?.canCancel
           ? {
@@ -59,13 +64,16 @@ export function showPublishToast({
   void promise.then(
     () => {
       cleanup()
-      if (!cancelled) toast.success(success, { id, action: undefined, dismissible: true })
+      if (!cancelled) {
+        toast.success(success, { id, description: undefined, action: undefined, dismissible: true })
+      }
     },
     (error: unknown) => {
       cleanup()
       if (cancelled) return
       toast.error(failure(error), {
         id,
+        description: undefined,
         duration: openDrafts ? Infinity : undefined,
         action: openDrafts ? { label: i18n.t('Open drafts'), onClick: openDrafts } : undefined,
         dismissible: true

@@ -1346,6 +1346,8 @@ export default {
     'Saved commands': 'Comandi salvati',
     Unsave: 'Rimuovi dai salvati',
     'No saved commands yet': 'Nessun comando salvato',
-    'Could not update saved commands': 'Impossibile aggiornare i comandi salvati'
+    'Could not update saved commands': 'Impossibile aggiornare i comandi salvati',
+    'Computing proof of work may take a long time.':
+      'Il calcolo della prova di lavoro può richiedere molto tempo.'
   }
 }
