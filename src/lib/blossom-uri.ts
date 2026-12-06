@@ -1,9 +1,16 @@
 const BLOSSOM_SCHEME = /^blossom:/i
 const BLOSSOM_REFERENCE = /^blossom:([a-f\d]{64})\.([a-z\d]+)(?:\?([^\s#]*))?$/i
 
-// Claim the query along with the reference so its server hints aren't linkified separately.
-export const BLOSSOM_URI_TOKEN =
-  /\bblossom:[a-f\d]{64}\.[a-z\d]+(?![\w/-])(?:\?[^\s<>"'\x60[\]{}()，。；：！？】）]*[^\s<>"'\x60[\]{}().,;:!?，。；：！？】）])?/gi
+const QUERY_CHAR = /[^\s<>"'\x60[\]{}()，。；：！？】）]/.source
+const QUERY_END = /[^\s<>"'\x60[\]{}().,;:!?，。；：！？】）]/.source
+const QUERY_GROUP = String.raw`\(${QUERY_CHAR}*\)|\[[a-f\d.]*:[a-f\d:.]*\]`
+
+// Claim the whole query, including paired parentheses and bracketed IPv6 hosts,
+// while leaving surrounding prose punctuation outside the token.
+export const BLOSSOM_URI_TOKEN = new RegExp(
+  String.raw`\bblossom:[a-f\d]{64}\.[a-z\d]+(?![\w/-])(?:\?(?:${QUERY_CHAR}|${QUERY_GROUP})*(?:${QUERY_END}|${QUERY_GROUP}))?`,
+  'gi'
+)
 
 export function hasBlossomScheme(url: string): boolean {
   return BLOSSOM_SCHEME.test(url)

@@ -417,6 +417,18 @@ describe('Blossom URLs in note content', () => {
     ])
   })
 
+  it.each(['https://cdn.example/a(b)', 'https://[2001:db8::1]'])(
+    'keeps the server hint %s inside the Blossom node',
+    (server) => {
+      const uri = `blossom:${'a'.repeat(64)}.png?xs=${server}&xs=backup.example`
+      expect(parse(`(${uri}).`)).toEqual([
+        { type: 'text', data: '(' },
+        { type: 'blossom', data: uri },
+        { type: 'text', data: ').' }
+      ])
+    }
+  )
+
   it('uses the reference extension and ignores filename parameters on non-media blobs', () => {
     const audio = `blossom:${'b'.repeat(64)}.mp3?xs=cdn.example.com`
     const document = `blossom:${'c'.repeat(64)}.bin?filename=photo.png`

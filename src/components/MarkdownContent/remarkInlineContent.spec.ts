@@ -9,19 +9,23 @@ import { remarkInlineContent } from './remarkInlineContent'
 const uri = `blossom:${'a'.repeat(64)}.png?xs=https://cdn.example.com&sz=19`
 
 describe('Markdown Blossom URI tokens', () => {
-  it('keeps an explicit server hint intact in a bare URI after formatted text', () => {
-    const parser = unified().use(remarkParse).use(remarkGfm).use(remarkInlineContent)
-    const source = `**Image** ${uri}, then https://example.org`
-    const tree = parser.runSync(parser.parse(source), source)
-    const actual: unknown[] = []
-    visit(tree, (node: Node) => {
-      if (node.type === 'blossom' || node.type === 'link') actual.push(node)
-    })
-    expect(actual).toEqual([
-      { type: 'blossom', data: { hName: 'blossom', hProperties: { value: uri } } },
-      expect.objectContaining({ type: 'link', url: 'https://example.org' })
-    ])
-  })
+  it.each(['https://cdn.example.com', 'https://cdn.example.com/a(b)', 'https://[2001:db8::1]'])(
+    'keeps the bare URI with server hint %s intact after formatted text',
+    (server) => {
+      const reference = `blossom:${'a'.repeat(64)}.png?xs=${server}&sz=19`
+      const parser = unified().use(remarkParse).use(remarkGfm).use(remarkInlineContent)
+      const source = `**Image** ${reference}, then https://example.org`
+      const tree = parser.runSync(parser.parse(source), source)
+      const actual: unknown[] = []
+      visit(tree, (node: Node) => {
+        if (node.type === 'blossom' || node.type === 'link') actual.push(node)
+      })
+      expect(actual).toEqual([
+        { type: 'blossom', data: { hName: 'blossom', hProperties: { value: reference } } },
+        expect.objectContaining({ type: 'link', url: 'https://example.org' })
+      ])
+    }
+  )
 
   it('preserves a separately authored Markdown link after a Blossom reference', () => {
     const parser = unified().use(remarkParse).use(remarkGfm).use(remarkInlineContent)

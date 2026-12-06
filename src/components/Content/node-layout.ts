@@ -31,7 +31,8 @@ export function isMediaContentNode(node: TEmbeddedNode) {
 }
 
 type TContentGroup =
-  { type: 'inline'; nodes: TEmbeddedNode[] } | { type: 'block'; node: TEmbeddedNode }
+  | { type: 'inline'; nodes: TEmbeddedNode[] }
+  | { type: 'block'; node: TEmbeddedNode }
 
 // Inline nodes share one text flow. Blocks become separate flex items; the
 // parent's gap provides spacing only between visible items, never at the ends.
