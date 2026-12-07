@@ -1,8 +1,9 @@
-import { withSignerApproval } from '@/lib/signer-approval'
+import { SignerApprovalCancelledError, withSignerApproval } from '@/lib/signer-approval'
 import { ISigner, TDraftEvent, TNip07 } from '@/types'
 
 export class Nip07Signer implements ISigner {
   private signer: TNip07 | undefined
+  private signing = new AbortController()
   private pubkey: string | null = null
 
   async init() {
@@ -42,11 +43,22 @@ export class Nip07Signer implements ISigner {
     return this.pubkey
   }
 
-  async signEvent(draftEvent: TDraftEvent) {
-    if (!this.signer) {
+  close() {
+    this.signing.abort(new SignerApprovalCancelledError())
+    this.signer = undefined
+    this.pubkey = null
+  }
+
+  async signEvent(draftEvent: TDraftEvent, signal?: AbortSignal) {
+    const signer = this.signer
+    if (!signer) {
       throw new Error('Should call init() first')
     }
-    return await withSignerApproval(this.signer.signEvent(draftEvent))
+    return withSignerApproval(
+      () => signer.signEvent(draftEvent),
+      this.signing.signal,
+      ...(signal ? [signal] : [])
+    )
   }
 
   async nip04Encrypt(pubkey: string, plainText: string) {

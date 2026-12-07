@@ -2,8 +2,8 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getPublicKey, nip19 } from 'nostr-tools'
-import type { TAccount } from '@/types'
+import { finalizeEvent, getPublicKey, nip19 } from 'nostr-tools'
+import type { TAccount, TDraftEvent } from '@/types'
 import type { useNostr as UseNostr } from '@/providers/NostrProvider'
 import type Storage from '@/services/local-storage.service'
 let useNostr: typeof UseNostr
@@ -19,9 +19,6 @@ vi.mock('@/lib/native-storage', () => ({
   getNativeStorageBridge: () => (native.enabled ? bridge : undefined)
 }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (value: string) => value }) }))
-vi.mock('@/lib/signer-approval', () => ({
-  withSignerApproval: <T>(promise: Promise<T>) => promise
-}))
 vi.mock('@/providers/UserPreferencesProvider', () => ({
   useUserPreferences: () => ({ enableDm: false })
 }))
@@ -37,6 +34,8 @@ vi.mock('@/services/dialog.service', () => ({ default: {} }))
 vi.mock('@/services/client.service', () => ({
   default: {
     fetchEvents: vi.fn(async () => []),
+    determineTargetRelays: vi.fn(async () => ['wss://relay.example/']),
+    publishEvent: vi.fn(async () => undefined),
     fetchRelayList: vi.fn(async () => ({ write: [], read: [], originalRelays: [] })),
     setOwnRelayUrls: vi.fn(),
     initUserIndexFromFollowings: vi.fn()
@@ -197,6 +196,55 @@ describe.each([false, true])('login replacement (native storage: %s)', (enabled)
     })
     await expect(context.signer!.getPublicKey()).resolves.toBe(pubkey)
     expect(extension.getPublicKey).toHaveBeenCalledTimes(1)
+  })
+
+  it('publishes after slow NIP-07 approval and drops late results after cancelling or replacing the account', async () => {
+    await mount({ pubkey, signerType: 'nip-07' })
+    vi.useFakeTimers()
+    const client = (await import('@/services/client.service')).default
+    const { cancelSignerApprovals, getSignerApprovalSnapshot, SignerApprovalCancelledError } =
+      await import('@/lib/signer-approval')
+    const draft = { kind: 1, created_at: 1, tags: [], content: 'test note' }
+    let approve!: () => void
+    vi.mocked(window.nostr!.signEvent).mockImplementation(
+      (draft: TDraftEvent) =>
+        new Promise((resolve) => {
+          approve = () => resolve(finalizeEvent(draft, privkey))
+        })
+    )
+
+    const slow = context.publish(draft)
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(getSignerApprovalSnapshot()).toBe(true)
+    approve()
+    await slow
+    expect(client.publishEvent).toHaveBeenCalledOnce()
+    vi.mocked(client.publishEvent).mockClear()
+
+    const cancelled = expect(context.publish(draft)).rejects.toBeInstanceOf(
+      SignerApprovalCancelledError
+    )
+    await vi.advanceTimersByTimeAsync(1_000)
+    cancelSignerApprovals()
+    await cancelled
+    approve()
+    await Promise.resolve()
+    expect(client.publishEvent).not.toHaveBeenCalled()
+
+    const replaced = expect(context.publish(draft)).rejects.toBeInstanceOf(
+      SignerApprovalCancelledError
+    )
+    await vi.advanceTimersByTimeAsync(1_000)
+    await act(async () => context.nsecLogin(saved.nsec))
+    await replaced
+    approve()
+    await Promise.resolve()
+    expect(client.publishEvent).not.toHaveBeenCalled()
+
+    vi.mocked(window.nostr!.signEvent).mockRejectedValueOnce(new Error('Extension denied signing'))
+    await act(async () => context.nip07Login())
+    await expect(context.publish(draft)).rejects.toThrow('Extension denied signing')
+    expect(client.publishEvent).not.toHaveBeenCalled()
   })
 
   it('restores a real bunker signer with separate remote and user public keys without a network query', async () => {

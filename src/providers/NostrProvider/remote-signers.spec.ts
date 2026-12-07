@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Nip46Pool } from '@/lib/nip46-pool'
+import { SignerApprovalCancelledError } from '@/lib/signer-approval'
 
 const mocks = vi.hoisted(() => ({
   release: vi.fn(),
@@ -95,6 +96,47 @@ describe('remote signer failure cleanup', () => {
     expect(mocks.release).toHaveBeenCalledOnce()
     expect(signer.signer).toBeNull()
   })
+
+  it.each(['bunker', 'nostrconnect'] as const)(
+    'uses the same NIP-46 connection identity to sign after %s login',
+    async (type) => {
+      const pointer = { pubkey, relays: [relay], secret: 'test' }
+      const connection = { bp: pointer, getPublicKey: vi.fn(async () => pubkey), close: vi.fn() }
+      if (type === 'bunker') mocks.fromBunker.mockReturnValueOnce(connection)
+      else mocks.fromURI.mockResolvedValueOnce(connection)
+      const signer =
+        type === 'bunker'
+          ? new BunkerSigner()
+          : new NostrConnectionSigner(
+              new Uint8Array(32),
+              `nostrconnect://${pubkey}?relay=${encodeURIComponent(relay)}&secret=test`
+            )
+      if (signer instanceof BunkerSigner) {
+        await signer.restore(`bunker://${pubkey}?relay=${encodeURIComponent(relay)}`, pubkey)
+      } else {
+        await signer.login()
+      }
+
+      const loginCall = (type === 'bunker' ? mocks.fromBunker : mocks.fromURI).mock.lastCall!
+      const request = { signEvent: vi.fn(() => new Promise(() => {})), close: vi.fn() }
+      mocks.fromBunker.mockReset().mockReturnValueOnce(request)
+      const draft = { kind: 1, created_at: 1, tags: [], content: 'test' }
+      const signing = signer.signEvent(draft)
+      const rejected = expect(signing).rejects.toBeInstanceOf(SignerApprovalCancelledError)
+      await Promise.resolve()
+
+      expect(mocks.fromBunker).toHaveBeenCalledWith(
+        loginCall[0],
+        pointer,
+        expect.objectContaining({ pool: loginCall[2].pool, timeout: 0, authTimeout: 0 })
+      )
+      expect(request.signEvent).toHaveBeenCalledWith(draft)
+      await signer.close()
+      await rejected
+      expect(request.close).toHaveBeenCalledOnce()
+      expect(connection.close).toHaveBeenCalledOnce()
+    }
+  )
 
   it('releases the pairing subscription when nostrconnect login fails', async () => {
     mocks.fromURI.mockImplementation(async (_key, _uri, { pool }: { pool: Nip46Pool }) => {

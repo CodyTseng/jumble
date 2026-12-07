@@ -2,6 +2,7 @@ import { toast } from 'sonner'
 import { expect, it, vi } from 'vitest'
 import { PublishAttempt } from './publish-attempt'
 import { showPublishToast } from './publish-toast'
+import { SignerApprovalCancelledError } from './signer-approval'
 
 vi.mock('@/i18n', () => ({
   default: {
@@ -50,3 +51,24 @@ it('dismisses the toast and returns to drafts when the editor cancels the same s
   expect(onCancel).toHaveBeenCalledOnce()
   expect(toast.error).not.toHaveBeenCalled()
 })
+
+it.each(['user', 'session'] as const)(
+  'dismisses a signer approval cancelled by %s without a failure toast',
+  async (source) => {
+    vi.clearAllMocks()
+    const onCancel = vi.fn()
+    const promise = Promise.reject(new SignerApprovalCancelledError(source))
+    showPublishToast({
+      attempt: new PublishAttempt(),
+      promise,
+      success: 'Published',
+      failure: () => 'Failed',
+      onCancel
+    })
+
+    await promise.catch(() => {})
+    expect(toast.dismiss).toHaveBeenCalledWith('send')
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(onCancel).toHaveBeenCalledTimes(source === 'user' ? 1 : 0)
+  }
+)

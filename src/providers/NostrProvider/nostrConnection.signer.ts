@@ -1,14 +1,16 @@
 import { openExternalUrl } from '@/lib/native-system'
 import { Nip46Pool } from '@/lib/nip46-pool'
 import client from '@/services/client.service'
-import { withSignerApproval } from '@/lib/signer-approval'
+import { SignerApprovalCancelledError } from '@/lib/signer-approval'
 import { ISigner, TDraftEvent } from '@/types'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import { BunkerSigner as NBunkerSigner, toBunkerURL } from 'nostr-tools/nip46'
+import { signWithNip46Approval } from './nip-46-signing'
 
 export class NostrConnectionSigner implements ISigner {
   signer: NBunkerSigner | null = null
   private pool?: Nip46Pool
+  private signing = new AbortController()
   private clientSecretKey: Uint8Array
   private pubkey: string | null = null
   private connectionString: string
@@ -52,11 +54,14 @@ export class NostrConnectionSigner implements ISigner {
   }
 
   async close() {
+    this.signing.abort(new SignerApprovalCancelledError())
+    this.signing = new AbortController()
     this.pool?.dispose()
     this.pool = undefined
-    await this.signer?.close()
+    const signer = this.signer
     this.signer = null
     this.pubkey = null
+    await signer?.close()
   }
 
   async getPublicKey() {
@@ -69,11 +74,18 @@ export class NostrConnectionSigner implements ISigner {
     return this.pubkey
   }
 
-  async signEvent(draftEvent: TDraftEvent) {
-    if (!this.signer) {
+  async signEvent(draftEvent: TDraftEvent, signal?: AbortSignal) {
+    if (!this.signer || !this.pool) {
       throw new Error('Not logged in')
     }
-    return withSignerApproval(this.signer.signEvent(draftEvent))
+    return signWithNip46Approval(
+      this.clientSecretKey,
+      this.signer.bp,
+      this.pool,
+      draftEvent,
+      this.signing.signal,
+      ...(signal ? [signal] : [])
+    )
   }
 
   async nip04Encrypt(pubkey: string, plainText: string) {

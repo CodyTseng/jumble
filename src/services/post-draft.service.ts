@@ -224,9 +224,9 @@ class PostDraftService extends EventTarget {
             attempt.setDifficulty()
           }
           attempt.signal.throwIfAborted()
-          return signer.signEvent(mined)
+          return signer.signEvent(mined, attempt.signal)
         }
-        return signer.signEvent(draftEvent)
+        return signer.signEvent(draftEvent, attempt.signal)
       })(),
       client.determineTargetRelays({ ...draftEvent, pubkey } as NostrEvent, publishOptions)
     ])
