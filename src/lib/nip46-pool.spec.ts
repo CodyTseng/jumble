@@ -314,6 +314,83 @@ describe('NIP-46 managed relay transport', () => {
     expect(FakeWebSocket.instances).toHaveLength(1)
   })
 
+  it('reports a lost response connection and allows retry after the socket recovers', async () => {
+    await signer.ping()
+    const socket = FakeWebSocket.instances[0]
+    const replies: Array<() => void> = []
+    socket.handleSignature = (reply) => replies.push(reply)
+    const adapter = new Nip46Pool(pool)
+    const draft = { kind: 1, created_at: 1, tags: [], content: 'test' }
+    const onPublish = vi.fn()
+    const onError = vi.fn()
+    const approval = signWithNip46Approval(clientSecret, signer.bp, adapter, draft)
+    void approval.then(onPublish, onError)
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(replies).toHaveLength(1)
+    socket.close()
+    replies[0]()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining('subscription to the remote signer was closed')
+      })
+    )
+    expect(onPublish).not.toHaveBeenCalled()
+    expect(FakeWebSocket.instances.at(-1)).not.toBe(socket)
+    await expect(
+      signWithNip46Approval(clientSecret, signer.bp, adapter, draft)
+    ).resolves.toMatchObject({ content: draft.content })
+  })
+
+  it('still accepts approval through another response relay when one socket drops', async () => {
+    const backupUrl = 'wss://backup.example/'
+    try {
+      await signer.ping()
+      pool.getRelay(backupUrl).subscribe([{ kinds: [1] }], {})
+      await flushPromises()
+      const [first, backup] = FakeWebSocket.instances
+      first.handleSignature = () => {}
+      let reply: (() => void) | undefined
+      backup.handleSignature = (send) => {
+        reply = send
+      }
+      const adapter = new Nip46Pool(pool)
+      const draft = { kind: 1, created_at: 1, tags: [], content: 'from backup' }
+      const approval = signWithNip46Approval(
+        clientSecret,
+        { ...signer.bp, relays: [URL, backupUrl] },
+        adapter,
+        draft
+      )
+      const result = expect(approval).resolves.toMatchObject({ content: draft.content })
+      await vi.advanceTimersByTimeAsync(1_000)
+      first.close()
+      reply!()
+      await result
+    } finally {
+      pool.close([backupUrl])
+    }
+  })
+
+  it('releases the subscription and its abort listener when the last relay closes it', async () => {
+    await signer.ping()
+    const socket = FakeWebSocket.instances[0]
+    const adapter = new Nip46Pool(pool)
+    const controller = new AbortController()
+    const removeListener = vi.spyOn(controller.signal, 'removeEventListener')
+    const onclose = vi.fn()
+    adapter.subscribe([URL], { kinds: [1] }, { abort: controller.signal, onclose })
+    await flushPromises()
+    const subId = [...socket.subscriptions.keys()].at(-1)!
+    socket.receive(['CLOSED', subId, 'error: subscription expired'])
+    await flushPromises()
+    expect(onclose).toHaveBeenCalledOnce()
+    expect(removeListener).toHaveBeenCalledOnce()
+    adapter.dispose()
+    expect(removeListener).toHaveBeenCalledOnce()
+  })
+
   it('resubscribes on the next request after a terminal CLOSED response', async () => {
     await signer.ping()
     const socket = FakeWebSocket.instances[0]

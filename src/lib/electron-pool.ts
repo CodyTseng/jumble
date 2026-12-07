@@ -54,11 +54,13 @@ export class ElectronRelay implements IRelay {
     const subId = crypto.randomUUID()
     this.listeners.set(subId, handlers)
     // Fire and forget — errors surface via onclose
-    this.bridge.relay.subscribe(subId, this.url, filters).catch((err) => {
-      const reason = err instanceof Error ? err.message : String(err)
-      handlers.onclose?.(reason)
-      this.listeners.delete(subId)
-    })
+    this.bridge.relay
+      .subscribe(subId, this.url, filters, handlers.closeOnDisconnect)
+      .catch((err) => {
+        const reason = err instanceof Error ? err.message : String(err)
+        handlers.onclose?.(reason)
+        this.listeners.delete(subId)
+      })
     return {
       close: () => {
         this.listeners.delete(subId)

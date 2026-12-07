@@ -128,7 +128,7 @@ describe('remote signer failure cleanup', () => {
       expect(mocks.fromBunker).toHaveBeenCalledWith(
         loginCall[0],
         pointer,
-        expect.objectContaining({ pool: loginCall[2].pool, timeout: 0, authTimeout: 0 })
+        expect.objectContaining({ timeout: 0, authTimeout: 0 })
       )
       expect(request.signEvent).toHaveBeenCalledWith(draft)
       await signer.close()

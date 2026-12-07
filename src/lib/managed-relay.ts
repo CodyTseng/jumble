@@ -272,7 +272,7 @@ export class ManagedRelay implements IRelay {
         if (!this.subscriptions.has(logical)) return
         // AbstractRelay closes physical subscriptions when its socket drops.
         // Keep the logical REQ registered so the next connection can restore it.
-        if (reason.startsWith('relay connection')) return
+        if (reason.startsWith('relay connection') && !logical.handlers.closeOnDisconnect) return
 
         this.removeSubscription(logical)
         logical.handlers.onclose?.(reason)

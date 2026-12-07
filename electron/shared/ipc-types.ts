@@ -113,7 +113,12 @@ export type TElectronRelayBridge = {
   checkRelays: () => Promise<void>
   setNetworkOnline: (online: boolean) => Promise<void>
   publish: (url: string, event: NEvent, timeoutMs: number, operationId?: string) => Promise<void>
-  subscribe: (subId: string, url: string, filters: Filter[]) => Promise<void>
+  subscribe: (
+    subId: string,
+    url: string,
+    filters: Filter[],
+    closeOnDisconnect?: boolean
+  ) => Promise<void>
   closeSub: (subId: string) => Promise<void>
   auth: (url: string) => Promise<void>
   close: (urls?: string[]) => Promise<void>

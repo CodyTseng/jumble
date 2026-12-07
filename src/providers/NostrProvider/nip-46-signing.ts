@@ -14,12 +14,13 @@ export async function signWithNip46Approval(
   // nostr-tools can close a session but cannot abort an individual RPC.
   // Use a separate response subscription over the same managed relay connections
   // so cancelling a signature releases its listener without affecting other RPCs.
+  // NIP-46 responses are ephemeral, so a lost response channel can't catch up.
   let requestSigner: BunkerSigner | undefined
   try {
     return await withSignerApproval(
       (signal) => {
         requestSigner = BunkerSigner.fromBunker(clientKey, pointer, {
-          pool,
+          pool: pool.forSigning(),
           timeout: 0,
           authTimeout: 0,
           onauth: (url) => {

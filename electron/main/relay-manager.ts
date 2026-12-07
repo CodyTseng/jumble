@@ -86,7 +86,7 @@ export class RelayManager {
     })
   }
 
-  subscribe(subId: string, url: string, filters: Filter[]) {
+  subscribe(subId: string, url: string, filters: Filter[], closeOnDisconnect?: boolean) {
     if (this.subs.has(subId)) return
     const known = new Set<string>()
     let firstData = false
@@ -131,6 +131,7 @@ export class RelayManager {
         this.sendToRenderer<TSubClosePayload>(IPC_CHANNELS.subClose, { subId, reason })
         this.subs.delete(subId)
       },
+      closeOnDisconnect,
       eoseTimeout: 10_000
     })
     this.subs.set(subId, sub)
