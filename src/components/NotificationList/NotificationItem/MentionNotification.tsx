@@ -1,8 +1,6 @@
 import ParentNotePreview from '@/components/ParentNotePreview'
 import { NOTIFICATION_LIST_STYLE } from '@/constants'
 import { getEmbeddedPubkeys, getParentStuff } from '@/lib/event'
-import { toExternalContent, toNote } from '@/lib/link'
-import { useSecondaryPage } from '@/PageManager'
 import { useNostr } from '@/providers/NostrProvider'
 import { useUserPreferences } from '@/providers/UserPreferencesProvider'
 import { AtSign, MessageCircle, Quote } from 'lucide-react'
@@ -21,7 +19,6 @@ export function MentionNotification({
   onVisibilityChange?: (isVisible: boolean) => void
 }) {
   const { t } = useTranslation()
-  const { push } = useSecondaryPage()
   const { pubkey } = useNostr()
   const { notificationListStyle } = useUserPreferences()
   const isMention = useMemo(() => {
@@ -52,19 +49,7 @@ export function MentionNotification({
       targetEvent={notification}
       middle={
         isDetailed && (
-          <ParentNotePreview
-            eventId={parentEventId}
-            externalContent={parentExternalContent}
-            className=""
-            onClick={(e) => {
-              e.stopPropagation()
-              if (parentExternalContent) {
-                push(toExternalContent(parentExternalContent))
-              } else if (parentEventId) {
-                push(toNote(parentEventId))
-              }
-            }}
-          />
+          <ParentNotePreview eventId={parentEventId} externalContent={parentExternalContent} />
         )
       }
       description={

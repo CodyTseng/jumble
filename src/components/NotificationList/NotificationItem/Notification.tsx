@@ -1,4 +1,4 @@
-import ClickableCard from '@/components/ClickableCard'
+import SecondaryPageCard from '@/components/SecondaryPageCard'
 import ContentPreview from '@/components/ContentPreview'
 import { FormattedTimestamp } from '@/components/FormattedTimestamp'
 import ProfileOptions from '@/components/ProfileOptions'
@@ -11,7 +11,6 @@ import { NOTIFICATION_LIST_STYLE } from '@/constants'
 import { getEventAuthorPubkey } from '@/lib/event'
 import { toNote, toProfile } from '@/lib/link'
 import { cn } from '@/lib/utils'
-import { useSecondaryPage } from '@/PageManager'
 import { useContentPolicy } from '@/providers/ContentPolicyProvider'
 import { useNostr } from '@/providers/NostrProvider'
 import { useNotification } from '@/providers/NotificationProvider'
@@ -50,7 +49,6 @@ export default function Notification({
   onVisibilityChange?: (isVisible: boolean) => void
 }) {
   const { t } = useTranslation()
-  const { push } = useSecondaryPage()
   const { pubkey } = useNostr()
   const { isNotificationRead, markNotificationAsRead } = useNotification()
   const { autoLoadProfilePicture } = useContentPolicy()
@@ -72,22 +70,16 @@ export default function Notification({
     return () => onVisibilityChangeRef.current?.(false)
   }, [notificationId])
 
-  const handleClick = () => {
-    markNotificationAsRead(notificationId)
-    if (targetPath) {
-      push(targetPath)
-    } else if (targetEvent) {
-      push(toNote(targetEvent.id))
-    } else if (pubkey) {
-      push(toProfile(pubkey))
-    }
-  }
+  const to =
+    targetPath || (targetEvent ? toNote(targetEvent.id) : pubkey ? toProfile(pubkey) : undefined)
+  const markAsRead = () => markNotificationAsRead(notificationId)
 
   if (notificationListStyle === NOTIFICATION_LIST_STYLE.COMPACT) {
     return (
-      <ClickableCard
+      <SecondaryPageCard
         className="flex cursor-pointer items-center justify-between px-4 py-2"
-        onClick={handleClick}
+        to={to}
+        onNavigate={markAsRead}
       >
         <div className="flex w-0 flex-1 items-center gap-2">
           {autoLoadProfilePicture && (
@@ -123,7 +115,7 @@ export default function Notification({
         <div className="shrink-0 text-muted-foreground">
           <FormattedTimestamp timestamp={sentAt} short />
         </div>
-      </ClickableCard>
+      </SecondaryPageCard>
     )
   }
 
@@ -139,9 +131,10 @@ export default function Notification({
     ) : null
 
   return (
-    <ClickableCard
+    <SecondaryPageCard
       className="clickable flex cursor-pointer items-start gap-2 border-b px-4 py-2"
-      onClick={handleClick}
+      to={to}
+      onNavigate={markAsRead}
     >
       <div className="mt-1.5 flex items-center gap-2">
         {icon}
@@ -196,7 +189,7 @@ export default function Notification({
         <FormattedTimestamp timestamp={sentAt} className="shrink-0 text-sm text-muted-foreground" />
         {showStats && targetEvent && <StuffStats stuff={targetEvent} className="mt-1" />}
       </div>
-    </ClickableCard>
+    </SecondaryPageCard>
   )
 }
 

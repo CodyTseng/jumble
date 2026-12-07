@@ -1,7 +1,7 @@
 import { useTranslatedEvent } from '@/hooks'
 import { getLongFormArticleMetadataFromEvent } from '@/lib/event-metadata'
 import { toNoteList } from '@/lib/link'
-import { useSecondaryPage } from '@/PageManager'
+import { SecondaryPageLink } from '@/PageManager'
 import { useContentPolicy } from '@/providers/ContentPolicyProvider'
 import { useScreenSize } from '@/providers/ScreenSizeProvider'
 import { useNotePreview } from '@/providers/NotePreviewProvider'
@@ -19,7 +19,6 @@ export default function LongFormArticlePreview({
 }) {
   const { isSmallScreen } = useScreenSize()
   const preview = useNotePreview()
-  const { push } = useSecondaryPage()
   const { autoLoadMedia } = useContentPolicy()
   const translatedEvent = useTranslatedEvent(event.id)
   const displayEvent = translatedEvent ?? event
@@ -34,16 +33,14 @@ export default function LongFormArticlePreview({
   const tagsComponent = metadata.tags.length > 0 && (
     <div className="flex flex-wrap gap-1">
       {metadata.tags.map((tag) => (
-        <div
+        <SecondaryPageLink
           key={tag}
           className="bg-muted text-muted-foreground hover:bg-accent hover:text-accent-foreground flex max-w-32 cursor-pointer items-center rounded-full px-2.5 py-0.5 text-xs"
-          onClick={(e) => {
-            e.stopPropagation()
-            push(toNoteList({ hashtag: tag, kinds: [kinds.LongFormArticle] }))
-          }}
+          to={toNoteList({ hashtag: tag, kinds: [kinds.LongFormArticle] })}
+          onClick={(e) => e.stopPropagation()}
         >
           #<span className="truncate">{tag}</span>
-        </div>
+        </SecondaryPageLink>
       ))}
     </div>
   )

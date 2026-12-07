@@ -1,7 +1,5 @@
-import { useSecondaryPage } from '@/PageManager'
 import { ExtendedKind } from '@/constants'
 import { getEventAuthorPubkey, getEventFeedTimestamp, getParentStuff } from '@/lib/event'
-import { toExternalContent, toNote } from '@/lib/link'
 import { generateBech32IdFromATag, generateBech32IdFromETag, tagNameEquals } from '@/lib/tag'
 import { useScreenSize } from '@/providers/ScreenSizeProvider'
 import { Event, kinds } from 'nostr-tools'
@@ -43,7 +41,6 @@ export default function Note({
   opPubkey?: string
 }) {
   const { t } = useTranslation()
-  const { push } = useSecondaryPage()
   const { isSmallScreen } = useScreenSize()
   const { parentEventId, parentExternalContent } = useMemo(() => {
     return getParentStuff(event)
@@ -108,14 +105,6 @@ export default function Note({
           eventId={parentEventId}
           externalContent={parentExternalContent}
           className="mt-2"
-          onClick={(e) => {
-            e.stopPropagation()
-            if (parentExternalContent) {
-              push(toExternalContent(parentExternalContent))
-            } else if (parentEventId) {
-              push(toNote(parentEventId))
-            }
-          }}
         />
       )}
       {reactionTargetEventId && (
@@ -123,10 +112,6 @@ export default function Note({
           eventId={reactionTargetEventId}
           label={t('reacted to')}
           className="mt-2"
-          onClick={(e) => {
-            e.stopPropagation()
-            push(toNote(reactionTargetEventId))
-          }}
         />
       )}
       <NoteContent event={event} originalNoteId={originalNoteId} showFull={showFull} size={size} />

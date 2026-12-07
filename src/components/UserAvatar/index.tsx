@@ -50,7 +50,9 @@ export default function UserAvatar({
 
   return (
     <HoverCard>
-      <HoverCardTrigger>{trigger}</HoverCardTrigger>
+      <HoverCardTrigger asChild>
+        <span>{trigger}</span>
+      </HoverCardTrigger>
       <HoverCardContent className="w-72">
         <ProfileCard userId={userId} />
       </HoverCardContent>

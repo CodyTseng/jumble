@@ -1,4 +1,3 @@
-import { useSecondaryPage } from '@/PageManager'
 import { useFilteredLikes } from '@/hooks/useFilteredLikes'
 import { useStuff } from '@/hooks/useStuff'
 import { toNote } from '@/lib/link'
@@ -6,7 +5,7 @@ import { useScreenSize } from '@/providers/ScreenSizeProvider'
 import { Event } from 'nostr-tools'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ClickableCard from '../ClickableCard'
+import SecondaryPageCard from '@/components/SecondaryPageCard'
 import Emoji from '../Emoji'
 import { FormattedTimestamp } from '../FormattedTimestamp'
 import Nip05 from '../Nip05'
@@ -17,7 +16,6 @@ const SHOW_COUNT = 20
 
 export default function ReactionList({ stuff }: { stuff: Event | string }) {
   const { t } = useTranslation()
-  const { push } = useSecondaryPage()
   const { isSmallScreen } = useScreenSize()
   const { stuffKey } = useStuff(stuff)
   const likes = useFilteredLikes(stuffKey)
@@ -44,10 +42,10 @@ export default function ReactionList({ stuff }: { stuff: Event | string }) {
   return (
     <div className="min-h-[80vh]">
       {filteredLikes.slice(0, showCount).map((like) => (
-        <ClickableCard
+        <SecondaryPageCard
           key={like.id}
           className="clickable flex items-center gap-3 border-b px-4 py-3 transition-colors"
-          onClick={() => push(toNote(like.eventId))}
+          to={toNote(like.eventId)}
         >
           <div className="flex w-6 flex-col items-center">
             <Emoji
@@ -76,7 +74,7 @@ export default function ReactionList({ stuff }: { stuff: Event | string }) {
               />
             </div>
           </div>
-        </ClickableCard>
+        </SecondaryPageCard>
       ))}
 
       <div ref={bottomRef} />

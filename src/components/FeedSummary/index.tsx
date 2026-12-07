@@ -36,7 +36,7 @@ import {
   useSyncExternalStore
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import ClickableCard from '@/components/ClickableCard'
+import SecondaryPageCard from '@/components/SecondaryPageCard'
 import RichNotePreview from './RichNotePreview'
 
 const FeedSummaryContext = createContext(false)
@@ -419,12 +419,12 @@ function PopularNote({ event }: { event: Event }) {
     return text || t('Note')
   }, [event, t])
   return (
-    <ClickableCard
+    <SecondaryPageCard
       role="link"
       tabIndex={0}
       aria-label={`${profile?.username || formatPubkey(author)}: ${preview}`}
       className="hover:bg-accent/30 focus-visible:bg-accent/30 focus-visible:ring-ring block w-full cursor-pointer space-y-1.5 px-4 py-3 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-inset"
-      onClick={() => push(toNote(event))}
+      to={toNote(event)}
       onKeyDown={(e) => {
         if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault()
@@ -442,6 +442,6 @@ function PopularNote({ event }: { event: Event }) {
         </span>
       </div>
       <RichNotePreview event={event} />
-    </ClickableCard>
+    </SecondaryPageCard>
   )
 }

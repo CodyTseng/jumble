@@ -1,4 +1,4 @@
-import { useSecondaryPage } from '@/PageManager'
+import SecondaryPageCard from '@/components/SecondaryPageCard'
 import { getStarsFromRelayReviewEvent } from '@/lib/event-metadata'
 import { toNote } from '@/lib/link'
 import { cn } from '@/lib/utils'
@@ -20,13 +20,12 @@ export default function RelayReviewCard({
   event: NostrEvent
   className?: string
 }) {
-  const { push } = useSecondaryPage()
   const stars = useMemo(() => getStarsFromRelayReviewEvent(event), [event])
 
   return (
-    <div
+    <SecondaryPageCard
       className={cn('clickable h-full rounded-lg border bg-muted/20 p-3', className)}
-      onClick={() => push(toNote(event))}
+      to={toNote(event)}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-1 items-center gap-2">
@@ -52,6 +51,6 @@ export default function RelayReviewCard({
       </div>
       <Stars stars={stars} className="mt-2 gap-0.5 [&_svg]:size-3" />
       <ContentPreview className="mt-2 line-clamp-4" event={event} />
-    </div>
+    </SecondaryPageCard>
   )
 }

@@ -1,4 +1,3 @@
-import { useSecondaryPage } from '@/PageManager'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SPECIAL_TRUST_SCORE_FILTER_ID } from '@/constants'
@@ -14,7 +13,7 @@ import { useUserTrust } from '@/providers/UserTrustProvider'
 import { Event } from 'nostr-tools'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ClickableCard from '../ClickableCard'
+import SecondaryPageCard from '@/components/SecondaryPageCard'
 import ClientTag from '../ClientTag'
 import Collapsible from '../Collapsible'
 import Content from '../Content'
@@ -50,7 +49,6 @@ export default function ReplyNote({
 }) {
   const { t } = useTranslation()
   const { isSmallScreen } = useScreenSize()
-  const { push } = useSecondaryPage()
   const { mutePubkeySet } = useMuteList()
   const { getMinTrustScore, meetsMinTrustScore } = useUserTrust()
   const { hideContentMentioningMutedUsers, autoLoadProfilePicture } = useContentPolicy()
@@ -111,13 +109,13 @@ export default function ReplyNote({
   ])
 
   return (
-    <ClickableCard
+    <SecondaryPageCard
       className={cn(
         'clickable relative pb-3 transition-colors duration-500',
         highlight ? 'bg-primary/40' : '',
         className
       )}
-      onClick={() => push(toNote(event))}
+      to={toNote(event)}
     >
       {hasReplies &&
         !hideThreadGuide &&
@@ -170,10 +168,7 @@ export default function ReplyNote({
               <ParentNotePreview
                 className="mt-2"
                 eventId={parentEventId}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onClickParent()
-                }}
+                onClick={onClickParent}
               />
             )}
             {show ? (
@@ -223,7 +218,7 @@ export default function ReplyNote({
           displayTopZapsAndLikes
         />
       )}
-    </ClickableCard>
+    </SecondaryPageCard>
   )
 }
 
