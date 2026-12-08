@@ -866,7 +866,12 @@ class ClientService extends EventTarget {
     relayUrls.forEach((url) => set.add(url))
   }
 
-  private async query(urls: string[], filter: Filter | Filter[], onevent?: (evt: NEvent) => void) {
+  private async query(
+    urls: string[],
+    filter: Filter | Filter[],
+    onevent?: (evt: NEvent) => void,
+    onReadComplete?: (url: string) => void
+  ) {
     return await new Promise<NEvent[]>((resolve) => {
       const events: NEvent[] = []
       const sub = this.subscribe(urls, filter, {
@@ -874,6 +879,7 @@ class ClientService extends EventTarget {
           onevent?.(evt)
           events.push(evt)
         },
+        onReadComplete,
         oneose: (eosed) => {
           if (eosed) {
             sub.close()
@@ -910,9 +916,11 @@ class ClientService extends EventTarget {
     filter: Filter | Filter[],
     {
       onevent,
+      onReadComplete,
       cache = false
     }: {
       onevent?: (evt: NEvent) => void
+      onReadComplete?: (url: string) => void
       cache?: boolean
     } = {}
   ) {
@@ -920,7 +928,8 @@ class ClientService extends EventTarget {
     const events = await this.query(
       relays.length > 0 ? relays : getDefaultRelayUrls(),
       filter,
-      onevent
+      onevent,
+      onReadComplete
     )
 
     // Dedup events from multiple relays

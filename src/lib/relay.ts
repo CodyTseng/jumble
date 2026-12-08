@@ -1,5 +1,9 @@
 import storage from '@/services/local-storage.service'
 import { TRelayInfo } from '@/types'
+import { isWebsocketUrl, normalizeUrl } from './url'
+
+const MAX_INTERACTION_BASE_RELAYS = 5
+const MAX_ADDITIONAL_SEEN_RELAYS = 3
 
 const RELAY_DISCONNECT_REASONS = new Set([
   'closed by caller',
@@ -32,6 +36,43 @@ export function mergeRelayUrls(
       : [limitOrRelayGroup, ...remainingRelayGroups]
   const merged = Array.from(new Set(relayGroups.flat()))
   return limit === undefined ? merged : merged.slice(0, limit)
+}
+
+export function getInteractionRelayUrls({
+  authorReadRelays,
+  seenOnRelays,
+  isProtected,
+  rootRelayUrls = []
+}: {
+  authorReadRelays: string[]
+  seenOnRelays: string[]
+  isProtected: boolean
+  rootRelayUrls?: string[]
+}) {
+  const defaults = getDefaultRelayUrls()
+  if (isProtected) {
+    // Keep the existing base relay selection and include every seen-on relay.
+    const baseRelays = mergeRelayUrls(MAX_INTERACTION_BASE_RELAYS, authorReadRelays, defaults)
+    return normalizeInteractionRelayUrls([...baseRelays, ...seenOnRelays, ...rootRelayUrls])
+  }
+
+  // Preserve the ordinary read targets. Expand only for relays that saw the event.
+  const baseRelays = normalizeInteractionRelayUrls([...authorReadRelays, ...defaults]).slice(
+    0,
+    MAX_INTERACTION_BASE_RELAYS
+  )
+  const additionalSeenRelays = normalizeInteractionRelayUrls(seenOnRelays)
+    .filter((url) => !baseRelays.includes(url))
+    .slice(0, MAX_ADDITIONAL_SEEN_RELAYS)
+  return mergeRelayUrls(
+    baseRelays,
+    additionalSeenRelays,
+    normalizeInteractionRelayUrls(rootRelayUrls)
+  )
+}
+
+function normalizeInteractionRelayUrls(urls: string[]) {
+  return mergeRelayUrls(urls.filter(Boolean).map(normalizeUrl).filter(isWebsocketUrl))
 }
 
 export function checkAlgoRelay(relayInfo: TRelayInfo | undefined) {

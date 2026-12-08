@@ -11,7 +11,7 @@ import {
   isReplaceableEvent,
   isReplyNoteEvent
 } from '@/lib/event'
-import { getDefaultRelayUrls, mergeRelayUrls } from '@/lib/relay'
+import { getDefaultRelayUrls, getInteractionRelayUrls, mergeRelayUrls } from '@/lib/relay'
 import { generateBech32IdFromETag } from '@/lib/tag'
 import client from '@/services/client.service'
 import indexedDb from '@/services/indexed-db.service'
@@ -75,20 +75,17 @@ class ThreadService {
     }
 
     const _subscribe = async () => {
-      let relayUrls: string[] = []
       const logicalPubkey = rootInfo.type === 'I' ? undefined : rootInfo.logicalPubkey
-      if (logicalPubkey) {
-        const relayList = await client.fetchRelayList(logicalPubkey)
-        relayUrls = relayList.read
-      }
-      const seenOnRelayUrls = event ? client.getSeenEventRelayUrls(event.id) : []
+      const relayList = logicalPubkey ? await client.fetchRelayList(logicalPubkey) : undefined
       const rootRelayUrls = rootInfo.type === 'A' && rootInfo.relay ? [rootInfo.relay] : []
-      relayUrls = mergeRelayUrls(5, relayUrls, getDefaultRelayUrls())
-      relayUrls =
-        event && isProtectedEvent(event)
-          ? mergeRelayUrls(relayUrls, seenOnRelayUrls)
-          : mergeRelayUrls(5, relayUrls, seenOnRelayUrls)
-      relayUrls = mergeRelayUrls(relayUrls, rootRelayUrls)
+      const relayUrls = event
+        ? getInteractionRelayUrls({
+            authorReadRelays: relayList?.read ?? [],
+            seenOnRelays: client.getSeenEventRelayUrls(event.id),
+            isProtected: isProtectedEvent(event),
+            rootRelayUrls
+          })
+        : mergeRelayUrls(5, getDefaultRelayUrls())
 
       const filters: (Omit<Filter, 'since' | 'until'> & {
         limit: number
