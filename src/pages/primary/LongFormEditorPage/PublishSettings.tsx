@@ -95,10 +95,12 @@ export default function PublishSettings({
                 />
               </div>
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm font-medium">{t('Mentions')}</span>
-              <MentionPicker compact {...articleMentions} />
-            </div>
+            {articleMentions.potentialMentions.length > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-medium">{t('Mentions')}</span>
+                <MentionPicker compact {...articleMentions} />
+              </div>
+            )}
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-1">
                 <Label htmlFor={protectedId}>{t('Protected')}</Label>
