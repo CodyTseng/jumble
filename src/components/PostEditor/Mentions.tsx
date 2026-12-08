@@ -108,6 +108,9 @@ export function MentionPicker({
   const { t } = useTranslation()
   const { isSmallScreen } = useScreenSize()
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+
+  if (!isSmallScreen && !potentialMentions.length) return null
+
   const items = potentialMentions
     .slice()
     .reverse()
@@ -172,7 +175,6 @@ export function MentionPicker({
           className="px-3"
           aria-label={t('Mentions')}
           variant="ghost"
-          disabled={potentialMentions.length === 0}
           onClick={(e) => e.stopPropagation()}
         >
           {triggerLabel}
