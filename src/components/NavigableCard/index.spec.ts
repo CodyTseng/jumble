@@ -4,7 +4,7 @@ import { act, createElement } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import SecondaryPageCard from '.'
+import NavigableCard from '.'
 
 const { push, isElectron, isNative } = vi.hoisted(() => ({
   push: vi.fn(),
@@ -33,12 +33,12 @@ function renderCard(onNavigate = vi.fn(), onClick?: () => void) {
   act(() => {
     root.render(
       createElement(
-        SecondaryPageCard,
+        NavigableCard,
         { to: path, onNavigate, onClick },
         createElement('p', null, 'Selectable note content'),
         createElement('a', { href: '/users/example' }, 'Profile'),
         createElement('button', null, 'Actions'),
-        createElement(SecondaryPageCard, { to: nestedPath }, 'Quoted note'),
+        createElement(NavigableCard, { to: nestedPath }, 'Quoted note'),
         createPortal(createElement('div', null, 'Overlay'), portal)
       )
     )

@@ -1,4 +1,4 @@
-import SecondaryPageCard from '@/components/SecondaryPageCard'
+import NavigableCard from '@/components/NavigableCard'
 import { SPECIAL_TRUST_SCORE_FILTER_ID } from '@/constants'
 import { useStuffStatsById } from '@/hooks/useStuffStatsById'
 import { getEventKey } from '@/lib/event'
@@ -70,7 +70,7 @@ export default function RepostList({ event }: { event: Event }) {
   return (
     <div className="min-h-[80vh]">
       {filteredReposts.slice(0, showCount).map((repost) => (
-        <SecondaryPageCard
+        <NavigableCard
           key={repost.id}
           className="clickable flex items-center gap-3 border-b px-4 py-3 transition-colors"
           to={toProfile(repost.pubkey)}
@@ -94,7 +94,7 @@ export default function RepostList({ event }: { event: Event }) {
               />
             </div>
           </div>
-        </SecondaryPageCard>
+        </NavigableCard>
       ))}
 
       <div ref={bottomRef} />

@@ -5,7 +5,7 @@ import { useScreenSize } from '@/providers/ScreenSizeProvider'
 import { Event } from 'nostr-tools'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import SecondaryPageCard from '@/components/SecondaryPageCard'
+import NavigableCard from '@/components/NavigableCard'
 import Emoji from '../Emoji'
 import { FormattedTimestamp } from '../FormattedTimestamp'
 import Nip05 from '../Nip05'
@@ -42,7 +42,7 @@ export default function ReactionList({ stuff }: { stuff: Event | string }) {
   return (
     <div className="min-h-[80vh]">
       {filteredLikes.slice(0, showCount).map((like) => (
-        <SecondaryPageCard
+        <NavigableCard
           key={like.id}
           className="clickable flex items-center gap-3 border-b px-4 py-3 transition-colors"
           to={toNote(like.eventId)}
@@ -74,7 +74,7 @@ export default function ReactionList({ stuff }: { stuff: Event | string }) {
               />
             </div>
           </div>
-        </SecondaryPageCard>
+        </NavigableCard>
       ))}
 
       <div ref={bottomRef} />

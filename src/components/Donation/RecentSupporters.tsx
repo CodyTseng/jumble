@@ -1,4 +1,4 @@
-import SecondaryPageCard from '@/components/SecondaryPageCard'
+import NavigableCard from '@/components/NavigableCard'
 import Content from '@/components/Content'
 import { FormattedTimestamp } from '@/components/FormattedTimestamp'
 import Nip05 from '@/components/Nip05'
@@ -106,7 +106,7 @@ function CompactSupporter({ supporter }: { supporter: TRecentSupporter }) {
   const { t } = useTranslation()
 
   return (
-    <SecondaryPageCard
+    <NavigableCard
       className="hover:bg-muted/40 flex cursor-pointer items-center gap-1.5 rounded-full border py-1 ps-1 pe-2 transition-colors"
       to={toProfile(supporter.pubkey)}
     >
@@ -120,6 +120,6 @@ function CompactSupporter({ supporter }: { supporter: TRecentSupporter }) {
         <Zap className="size-3 fill-yellow-500" />
         {formatAmount(supporter.amount)} {t('sats')}
       </span>
-    </SecondaryPageCard>
+    </NavigableCard>
   )
 }

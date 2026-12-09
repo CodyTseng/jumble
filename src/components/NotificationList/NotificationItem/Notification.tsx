@@ -1,4 +1,4 @@
-import SecondaryPageCard from '@/components/SecondaryPageCard'
+import NavigableCard from '@/components/NavigableCard'
 import ContentPreview from '@/components/ContentPreview'
 import { FormattedTimestamp } from '@/components/FormattedTimestamp'
 import ProfileOptions from '@/components/ProfileOptions'
@@ -76,7 +76,7 @@ export default function Notification({
 
   if (notificationListStyle === NOTIFICATION_LIST_STYLE.COMPACT) {
     return (
-      <SecondaryPageCard
+      <NavigableCard
         className="flex cursor-pointer items-center justify-between px-4 py-2"
         to={to}
         onNavigate={markAsRead}
@@ -115,7 +115,7 @@ export default function Notification({
         <div className="shrink-0 text-muted-foreground">
           <FormattedTimestamp timestamp={sentAt} short />
         </div>
-      </SecondaryPageCard>
+      </NavigableCard>
     )
   }
 
@@ -131,7 +131,7 @@ export default function Notification({
     ) : null
 
   return (
-    <SecondaryPageCard
+    <NavigableCard
       className="clickable flex cursor-pointer items-start gap-2 border-b px-4 py-2"
       to={to}
       onNavigate={markAsRead}
@@ -189,7 +189,7 @@ export default function Notification({
         <FormattedTimestamp timestamp={sentAt} className="shrink-0 text-sm text-muted-foreground" />
         {showStats && targetEvent && <StuffStats stuff={targetEvent} className="mt-1" />}
       </div>
-    </SecondaryPageCard>
+    </NavigableCard>
   )
 }
 

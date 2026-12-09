@@ -13,7 +13,7 @@ import { useUserTrust } from '@/providers/UserTrustProvider'
 import { Event } from 'nostr-tools'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import SecondaryPageCard from '@/components/SecondaryPageCard'
+import NavigableCard from '@/components/NavigableCard'
 import ClientTag from '../ClientTag'
 import Collapsible from '../Collapsible'
 import Content from '../Content'
@@ -109,7 +109,7 @@ export default function ReplyNote({
   ])
 
   return (
-    <SecondaryPageCard
+    <NavigableCard
       className={cn(
         'clickable relative pb-3 transition-colors duration-500',
         highlight ? 'bg-primary/40' : '',
@@ -218,7 +218,7 @@ export default function ReplyNote({
           displayTopZapsAndLikes
         />
       )}
-    </SecondaryPageCard>
+    </NavigableCard>
   )
 }
 

@@ -1,4 +1,4 @@
-import SecondaryPageCard from '@/components/SecondaryPageCard'
+import NavigableCard from '@/components/NavigableCard'
 import { getStarsFromRelayReviewEvent } from '@/lib/event-metadata'
 import { toNote } from '@/lib/link'
 import { cn } from '@/lib/utils'
@@ -23,7 +23,7 @@ export default function RelayReviewCard({
   const stars = useMemo(() => getStarsFromRelayReviewEvent(event), [event])
 
   return (
-    <SecondaryPageCard
+    <NavigableCard
       className={cn('clickable h-full rounded-lg border bg-muted/20 p-3', className)}
       to={toNote(event)}
     >
@@ -51,6 +51,6 @@ export default function RelayReviewCard({
       </div>
       <Stars stars={stars} className="mt-2 gap-0.5 [&_svg]:size-3" />
       <ContentPreview className="mt-2 line-clamp-4" event={event} />
-    </SecondaryPageCard>
+    </NavigableCard>
   )
 }

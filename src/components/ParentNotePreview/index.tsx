@@ -1,4 +1,4 @@
-import SecondaryPageCard from '@/components/SecondaryPageCard'
+import NavigableCard from '@/components/NavigableCard'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useFetchEvent } from '@/hooks'
 import { getEventAuthorPubkey } from '@/lib/event'
@@ -29,7 +29,7 @@ export default function ParentNotePreview({
 
   if (externalContent) {
     return (
-      <SecondaryPageCard
+      <NavigableCard
         className={cn(previewClassName, 'hover:text-foreground cursor-pointer', className)}
         to={toExternalContent(externalContent)}
         onClick={onClick}
@@ -38,7 +38,7 @@ export default function ParentNotePreview({
         <div dir="auto" className="truncate">
           {externalContent}
         </div>
-      </SecondaryPageCard>
+      </NavigableCard>
     )
   }
 
@@ -73,7 +73,7 @@ export default function ParentNotePreview({
   }
 
   return (
-    <SecondaryPageCard
+    <NavigableCard
       className={cn(previewClassName, 'hover:text-foreground cursor-pointer', className)}
       to={toNote(eventId)}
       onClick={onClick}
@@ -81,6 +81,6 @@ export default function ParentNotePreview({
       <div className="shrink-0">{displayLabel}</div>
       <UserAvatar className="shrink-0" userId={getEventAuthorPubkey(event)} size="tiny" />
       <ContentPreview className="truncate" event={event} />
-    </SecondaryPageCard>
+    </NavigableCard>
   )
 }

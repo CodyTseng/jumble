@@ -3,7 +3,7 @@ import { isElectron, isNative } from '@/lib/platform'
 import { useSecondaryPage } from '@/PageManager'
 import type { ComponentPropsWithoutRef, MouseEvent } from 'react'
 
-type SecondaryPageCardProps = Omit<
+type NavigableCardProps = Omit<
   ComponentPropsWithoutRef<typeof ClickableCard>,
   'onAuxClick' | 'onMouseDown'
 > & {
@@ -11,12 +11,12 @@ type SecondaryPageCardProps = Omit<
   onNavigate?: () => void
 }
 
-export default function SecondaryPageCard({
+export default function NavigableCard({
   to,
   onClick,
   onNavigate,
   ...props
-}: SecondaryPageCardProps) {
+}: NavigableCardProps) {
   const { push } = useSecondaryPage()
   const newTabPath = !isElectron() && !isNative() ? to : undefined
 

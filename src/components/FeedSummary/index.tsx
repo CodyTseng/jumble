@@ -36,7 +36,7 @@ import {
   useSyncExternalStore
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import SecondaryPageCard from '@/components/SecondaryPageCard'
+import NavigableCard from '@/components/NavigableCard'
 import RichNotePreview from './RichNotePreview'
 
 const FeedSummaryContext = createContext(false)
@@ -419,7 +419,7 @@ function PopularNote({ event }: { event: Event }) {
     return text || t('Note')
   }, [event, t])
   return (
-    <SecondaryPageCard
+    <NavigableCard
       role="link"
       tabIndex={0}
       aria-label={`${profile?.username || formatPubkey(author)}: ${preview}`}
@@ -442,6 +442,6 @@ function PopularNote({ event }: { event: Event }) {
         </span>
       </div>
       <RichNotePreview event={event} />
-    </SecondaryPageCard>
+    </NavigableCard>
   )
 }

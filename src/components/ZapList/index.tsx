@@ -6,7 +6,7 @@ import { Zap } from 'lucide-react'
 import { Event } from 'nostr-tools'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import SecondaryPageCard from '@/components/SecondaryPageCard'
+import NavigableCard from '@/components/NavigableCard'
 import Content from '../Content'
 import { FormattedTimestamp } from '../FormattedTimestamp'
 import Nip05 from '../Nip05'
@@ -41,7 +41,7 @@ export default function ZapList({ event }: { event: Event }) {
   return (
     <div className="min-h-[80vh]">
       {filteredZaps.slice(0, showCount).map((zap) => (
-        <SecondaryPageCard
+        <NavigableCard
           key={zap.pr}
           className="clickable flex gap-2 border-b px-4 py-3 transition-colors"
           to={zap.eventId ? toNote(zap.eventId) : toProfile(zap.pubkey)}
@@ -70,7 +70,7 @@ export default function ZapList({ event }: { event: Event }) {
               <Content className="mt-2" content={zap.comment} />
             </div>
           </div>
-        </SecondaryPageCard>
+        </NavigableCard>
       ))}
 
       <div ref={bottomRef} />

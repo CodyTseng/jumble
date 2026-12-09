@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { Zap as ZapIcon } from 'lucide-react'
 import { Event } from 'nostr-tools'
 import { useTranslation } from 'react-i18next'
-import SecondaryPageCard from '@/components/SecondaryPageCard'
+import NavigableCard from '@/components/NavigableCard'
 import ParentNotePreview from '../ParentNotePreview'
 import { SimpleUserAvatar } from '../UserAvatar'
 import { SimpleUsername } from '../Username'
@@ -24,7 +24,7 @@ export default function Zap({ className, event }: { className?: string; event: E
   const target = targetEventId ? (
     <ParentNotePreview eventId={targetEventId} label={t('Zap to')} />
   ) : (
-    <SecondaryPageCard
+    <NavigableCard
       className="flex w-fit max-w-full cursor-pointer items-center gap-1 rounded-full bg-muted px-2 text-sm text-muted-foreground hover:text-foreground"
       to={toProfile(info.recipientPubkey)}
     >
@@ -35,7 +35,7 @@ export default function Zap({ className, event }: { className?: string; event: E
         className="max-w-36 truncate font-medium"
         skeletonClassName="h-3"
       />
-    </SecondaryPageCard>
+    </NavigableCard>
   )
 
   return (

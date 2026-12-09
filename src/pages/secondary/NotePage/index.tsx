@@ -1,5 +1,5 @@
 import { useSecondaryPage } from '@/PageManager'
-import SecondaryPageCard from '@/components/SecondaryPageCard'
+import NavigableCard from '@/components/NavigableCard'
 import ClientTag from '@/components/ClientTag'
 import ContentPreview from '@/components/ContentPreview'
 import FollowingBadge from '@/components/FollowingBadge'
@@ -383,7 +383,7 @@ function ChainItem({
   }
 
   return (
-    <SecondaryPageCard
+    <NavigableCard
       className={cn(
         'clickable hover:bg-accent/30 relative px-4 py-3 transition-colors duration-200',
         !autoLoadProfilePicture && 'border-b'
@@ -438,7 +438,7 @@ function ChainItem({
           <StuffStats className="mt-2" stuff={event} />
         </div>
       </div>
-    </SecondaryPageCard>
+    </NavigableCard>
   )
 }
 
@@ -447,7 +447,7 @@ function ChainItemNotFound({ eventId, isFirst }: { eventId: string; isFirst: boo
   const { autoLoadProfilePicture } = useContentPolicy()
 
   return (
-    <SecondaryPageCard
+    <NavigableCard
       className={cn(
         'clickable hover:bg-accent/30 relative px-4 py-3 transition-colors duration-200',
         !autoLoadProfilePicture && 'border-b'
@@ -464,7 +464,7 @@ function ChainItemNotFound({ eventId, isFirst }: { eventId: string; isFirst: boo
         {autoLoadProfilePicture && <div className="bg-muted h-10 w-10 shrink-0 rounded-full" />}
         <div className="text-muted-foreground text-sm">{`[${t('Note not found')}]`}</div>
       </div>
-    </SecondaryPageCard>
+    </NavigableCard>
   )
 }
 
