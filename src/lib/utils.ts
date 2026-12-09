@@ -42,7 +42,8 @@ export function randomId(): string {
   return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`
 }
 
-const INTERACTIVE_SELECTOR = 'button, a, input, textarea, select, [role="button"]'
+const INTERACTIVE_SELECTOR =
+  'button, a, input, textarea, select, video[controls], audio[controls], [role="button"]'
 
 // For containers whose onClick navigates the user (a "clickable card"), return
 // true if the click should be ignored — either because it came from a portal-

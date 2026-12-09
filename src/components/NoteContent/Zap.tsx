@@ -1,27 +1,19 @@
-import { useSecondaryPage } from '@/PageManager'
 import Content from '@/components/Content'
 import { getZapInfoFromEvent } from '@/lib/event-metadata'
 import { formatAmount } from '@/lib/lightning'
-import { toNote, toProfile } from '@/lib/link'
+import { toProfile } from '@/lib/link'
 import { cn } from '@/lib/utils'
 import { Zap as ZapIcon } from 'lucide-react'
 import { Event } from 'nostr-tools'
 import { useTranslation } from 'react-i18next'
-import ClickableCard from '../ClickableCard'
+import NavigableCard from '@/components/NavigableCard'
 import ParentNotePreview from '../ParentNotePreview'
 import { SimpleUserAvatar } from '../UserAvatar'
 import { SimpleUsername } from '../Username'
 import UnknownNote from './UnknownNote'
 
-export default function Zap({
-  className,
-  event
-}: {
-  className?: string
-  event: Event
-}) {
+export default function Zap({ className, event }: { className?: string; event: Event }) {
   const { t } = useTranslation()
-  const { push } = useSecondaryPage()
   const info = getZapInfoFromEvent(event)
 
   if (!info?.senderPubkey || info.amount <= 0) {
@@ -30,18 +22,11 @@ export default function Zap({
   const targetEventId = info.eventId
 
   const target = targetEventId ? (
-    <ParentNotePreview
-      eventId={targetEventId}
-      label={t('Zap to')}
-      onClick={(e) => {
-        e.stopPropagation()
-        push(toNote(targetEventId))
-      }}
-    />
+    <ParentNotePreview eventId={targetEventId} label={t('Zap to')} />
   ) : (
-    <ClickableCard
+    <NavigableCard
       className="flex w-fit max-w-full cursor-pointer items-center gap-1 rounded-full bg-muted px-2 text-sm text-muted-foreground hover:text-foreground"
-      onClick={() => push(toProfile(info.recipientPubkey))}
+      to={toProfile(info.recipientPubkey)}
     >
       <div className="shrink-0">{t('Zap to')}</div>
       <SimpleUserAvatar className="shrink-0" userId={info.recipientPubkey} size="tiny" />
@@ -50,7 +35,7 @@ export default function Zap({
         className="max-w-36 truncate font-medium"
         skeletonClassName="h-3"
       />
-    </ClickableCard>
+    </NavigableCard>
   )
 
   return (

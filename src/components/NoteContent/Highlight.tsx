@@ -4,7 +4,7 @@ import { toNote } from '@/lib/link'
 import { isValidPubkey } from '@/lib/pubkey'
 import { generateBech32IdFromATag, generateBech32IdFromETag } from '@/lib/tag'
 import { cn } from '@/lib/utils'
-import { useSecondaryPage } from '@/PageManager'
+import { SecondaryPageLink } from '@/PageManager'
 import { Event } from 'nostr-tools'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -41,7 +41,6 @@ export default function Highlight({ event, className }: { event: Event; classNam
 
 function HighlightSource({ event }: { event: Event }) {
   const { t } = useTranslation()
-  const { push } = useSecondaryPage()
   const sourceTag = useMemo(() => {
     let sourceTag: string[] | undefined
     for (const tag of event.tags) {
@@ -123,15 +122,13 @@ function HighlightSource({ event }: { event: Event }) {
       <div className="shrink-0">{t('From')}</div>
       {pubkey && <UserAvatar userId={pubkey} size="xSmall" className="cursor-pointer" />}
       {referenceEventId && (
-        <div
+        <SecondaryPageLink
           className="pointer-events-auto cursor-pointer truncate underline hover:text-foreground"
-          onClick={(e) => {
-            e.stopPropagation()
-            push(toNote(referenceEvent ?? referenceEventId))
-          }}
+          to={toNote(referenceEvent ?? referenceEventId)}
+          onClick={(e) => e.stopPropagation()}
         >
           {referenceEvent ? <ContentPreview event={referenceEvent} /> : referenceEventId}
-        </div>
+        </SecondaryPageLink>
       )}
     </div>
   )

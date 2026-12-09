@@ -1,3 +1,4 @@
+import NavigableCard from '@/components/NavigableCard'
 import Content from '@/components/Content'
 import { FormattedTimestamp } from '@/components/FormattedTimestamp'
 import Nip05 from '@/components/Nip05'
@@ -6,7 +7,6 @@ import Username from '@/components/Username'
 import { formatAmount } from '@/lib/lightning'
 import { toProfile } from '@/lib/link'
 import { cn } from '@/lib/utils'
-import { useSecondaryPage } from '@/PageManager'
 import { useScreenSize } from '@/providers/ScreenSizeProvider'
 import lightning, { TRecentSupporter } from '@/services/lightning.service'
 import { Zap } from 'lucide-react'
@@ -104,12 +104,11 @@ function FeaturedSupporter({ supporter, rank }: { supporter: TRecentSupporter; r
 
 function CompactSupporter({ supporter }: { supporter: TRecentSupporter }) {
   const { t } = useTranslation()
-  const { push } = useSecondaryPage()
 
   return (
-    <div
+    <NavigableCard
       className="hover:bg-muted/40 flex cursor-pointer items-center gap-1.5 rounded-full border py-1 ps-1 pe-2 transition-colors"
-      onClick={() => push(toProfile(supporter.pubkey))}
+      to={toProfile(supporter.pubkey)}
     >
       <UserAvatar userId={supporter.pubkey} size="small" />
       <Username
@@ -121,6 +120,6 @@ function CompactSupporter({ supporter }: { supporter: TRecentSupporter }) {
         <Zap className="size-3 fill-yellow-500" />
         {formatAmount(supporter.amount)} {t('sats')}
       </span>
-    </div>
+    </NavigableCard>
   )
 }

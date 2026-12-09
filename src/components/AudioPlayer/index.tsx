@@ -144,6 +144,7 @@ export default function AudioPlayer({
         'bg-background flex max-w-md items-center gap-3 rounded-full border px-2 py-2',
         className
       )}
+      data-clickable-card
       onClick={(e) => e.stopPropagation()}
     >
       <audio

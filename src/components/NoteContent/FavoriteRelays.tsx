@@ -81,6 +81,7 @@ function RelayItem({ url, embedded }: { url: string; embedded: boolean }) {
     <RelaySimpleInfo
       className={cn('clickable h-auto', itemClassName)}
       relayInfo={relayInfo}
+      data-clickable-card
       onClick={handleClick}
     />
   )

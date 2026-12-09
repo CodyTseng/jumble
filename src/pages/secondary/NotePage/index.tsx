@@ -1,5 +1,5 @@
 import { useSecondaryPage } from '@/PageManager'
-import ClickableCard from '@/components/ClickableCard'
+import NavigableCard from '@/components/NavigableCard'
 import ClientTag from '@/components/ClientTag'
 import ContentPreview from '@/components/ContentPreview'
 import FollowingBadge from '@/components/FollowingBadge'
@@ -370,7 +370,6 @@ function ChainItem({
   isFirst: boolean
   opPubkey?: string
 }) {
-  const { push } = useSecondaryPage()
   const { isSmallScreen } = useScreenSize()
   const { autoLoadProfilePicture } = useContentPolicy()
   const { event, isFetching } = useFetchEvent(eventId)
@@ -384,12 +383,12 @@ function ChainItem({
   }
 
   return (
-    <ClickableCard
+    <NavigableCard
       className={cn(
         'clickable hover:bg-accent/30 relative px-4 py-3 transition-colors duration-200',
         !autoLoadProfilePicture && 'border-b'
       )}
-      onClick={() => push(toNote(event))}
+      to={toNote(event)}
     >
       {autoLoadProfilePicture && !isFirst && (
         <div className="bg-border absolute inset-s-8.75 top-0 z-0 h-2 w-0.5" />
@@ -439,22 +438,21 @@ function ChainItem({
           <StuffStats className="mt-2" stuff={event} />
         </div>
       </div>
-    </ClickableCard>
+    </NavigableCard>
   )
 }
 
 function ChainItemNotFound({ eventId, isFirst }: { eventId: string; isFirst: boolean }) {
   const { t } = useTranslation()
-  const { push } = useSecondaryPage()
   const { autoLoadProfilePicture } = useContentPolicy()
 
   return (
-    <ClickableCard
+    <NavigableCard
       className={cn(
         'clickable hover:bg-accent/30 relative px-4 py-3 transition-colors duration-200',
         !autoLoadProfilePicture && 'border-b'
       )}
-      onClick={() => push(toNote(eventId))}
+      to={toNote(eventId)}
     >
       {autoLoadProfilePicture && !isFirst && (
         <div className="bg-border absolute inset-s-8.75 top-0 z-0 h-2 w-0.5" />
@@ -466,7 +464,7 @@ function ChainItemNotFound({ eventId, isFirst }: { eventId: string; isFirst: boo
         {autoLoadProfilePicture && <div className="bg-muted h-10 w-10 shrink-0 rounded-full" />}
         <div className="text-muted-foreground text-sm">{`[${t('Note not found')}]`}</div>
       </div>
-    </ClickableCard>
+    </NavigableCard>
   )
 }
 

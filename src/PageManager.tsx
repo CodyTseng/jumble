@@ -20,6 +20,7 @@ import DraftBox from './components/DraftBox'
 import DraftEditorHost from './components/DraftBox/DraftEditorHost'
 import NewPost from './components/NewPost'
 import TooManyRelaysAlertDialog from './components/TooManyRelaysAlertDialog'
+import { isElectron, isNative } from './lib/platform'
 import { normalizeUrl } from './lib/url'
 import { NotificationProvider } from './providers/NotificationProvider'
 import { useScreenSize } from './providers/ScreenSizeProvider'
@@ -465,18 +466,42 @@ export function SecondaryPageLink({
 }) {
   const { push } = useSecondaryPage()
 
+  const linkClassName = cn('cursor-pointer', className)
+  const navigate = (event: React.MouseEvent) => {
+    onClick?.(event)
+    push(to)
+  }
+
+  if (isElectron() || isNative()) {
+    return (
+      <span className={linkClassName} onClick={navigate}>
+        {children}
+      </span>
+    )
+  }
+
   return (
-    <span
-      className={cn('cursor-pointer', className)}
-      onClick={(e) => {
-        if (onClick) {
-          onClick(e)
+    <a
+      href={to}
+      className={linkClassName}
+      onClick={(event) => {
+        if (
+          event.defaultPrevented ||
+          !event.currentTarget.contains(event.target as Node) ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) {
+          return
         }
-        push(to)
+        event.preventDefault()
+        navigate(event)
       }}
     >
       {children}
-    </span>
+    </a>
   )
 }
 

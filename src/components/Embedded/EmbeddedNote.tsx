@@ -85,6 +85,7 @@ const EmbeddedNoteSkeleton = forwardRef<HTMLDivElement, { className?: string }>(
       <div
         ref={ref}
         className={cn('bg-card w-full rounded-xl border p-3 text-start sm:p-4', className)}
+        data-clickable-card
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex min-w-0 items-center gap-2">

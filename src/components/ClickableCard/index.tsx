@@ -1,17 +1,23 @@
 import { isClickInsideNestedCardOrControl } from '@/lib/utils'
-import { forwardRef, HTMLAttributes } from 'react'
+import { forwardRef, HTMLAttributes, MouseEvent, MouseEventHandler } from 'react'
+
+function forCard(handler: MouseEventHandler<HTMLDivElement> | undefined) {
+  if (!handler) return
+  return (event: MouseEvent<HTMLDivElement>) => {
+    if (!isClickInsideNestedCardOrControl(event)) handler(event)
+  }
+}
 
 const ClickableCard = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
-  ({ onClick, children, ...rest }, ref) => {
+  ({ onClick, onAuxClick, onMouseDown, children, ...rest }, ref) => {
     return (
       <div
         ref={ref}
         {...rest}
         data-clickable-card
-        onClick={(e) => {
-          if (isClickInsideNestedCardOrControl(e)) return
-          onClick?.(e)
-        }}
+        onClick={forCard(onClick)}
+        onAuxClick={forCard(onAuxClick)}
+        onMouseDown={forCard(onMouseDown)}
       >
         {children}
       </div>

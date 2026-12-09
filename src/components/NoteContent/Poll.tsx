@@ -224,7 +224,8 @@ export default function Poll({ event, className }: { event: Event; className?: s
 
           {isLoadingResults && t('Loading...')}
           {!isLoadingResults && showResults && (
-            <div
+            <button
+              type="button"
               className="cursor-pointer hover:underline"
               onClick={(e) => {
                 e.stopPropagation()
@@ -232,7 +233,7 @@ export default function Poll({ event, className }: { event: Event; className?: s
               }}
             >
               {!pollResults ? t('Load results') : t('Refresh results')}
-            </div>
+            </button>
           )}
         </div>
 

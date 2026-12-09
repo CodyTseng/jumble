@@ -43,6 +43,7 @@ export function EmbeddedLNInvoice({ invoice, className }: { invoice: string; cla
   return (
     <div
       className={cn('flex max-w-sm cursor-default flex-col gap-3 rounded-lg border p-3', className)}
+      data-clickable-card
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center gap-2">

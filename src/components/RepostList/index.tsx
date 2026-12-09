@@ -1,4 +1,4 @@
-import { useSecondaryPage } from '@/PageManager'
+import NavigableCard from '@/components/NavigableCard'
 import { SPECIAL_TRUST_SCORE_FILTER_ID } from '@/constants'
 import { useStuffStatsById } from '@/hooks/useStuffStatsById'
 import { getEventKey } from '@/lib/event'
@@ -18,7 +18,6 @@ const SHOW_COUNT = 20
 
 export default function RepostList({ event }: { event: Event }) {
   const { t } = useTranslation()
-  const { push } = useSecondaryPage()
   const { isSmallScreen } = useScreenSize()
   const { getMinTrustScore, meetsMinTrustScore } = useUserTrust()
   const noteStats = useStuffStatsById(getEventKey(event))
@@ -71,10 +70,10 @@ export default function RepostList({ event }: { event: Event }) {
   return (
     <div className="min-h-[80vh]">
       {filteredReposts.slice(0, showCount).map((repost) => (
-        <div
+        <NavigableCard
           key={repost.id}
           className="clickable flex items-center gap-3 border-b px-4 py-3 transition-colors"
-          onClick={() => push(toProfile(repost.pubkey))}
+          to={toProfile(repost.pubkey)}
         >
           <Repeat className="size-5 text-green-400" />
 
@@ -95,7 +94,7 @@ export default function RepostList({ event }: { event: Event }) {
               />
             </div>
           </div>
-        </div>
+        </NavigableCard>
       ))}
 
       <div ref={bottomRef} />

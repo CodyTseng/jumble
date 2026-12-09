@@ -1,9 +1,8 @@
 import { Separator } from '@/components/ui/separator'
 import { toNote } from '@/lib/link'
 import { cn } from '@/lib/utils'
-import { useSecondaryPage } from '@/PageManager'
 import { Event } from 'nostr-tools'
-import ClickableCard from '../ClickableCard'
+import NavigableCard from '@/components/NavigableCard'
 import Collapsible from '../Collapsible'
 import Note from '../Note'
 import StuffStats from '../StuffStats'
@@ -25,10 +24,9 @@ export default function MainNoteCard({
   originalNoteId?: string
   pinned?: boolean
 }) {
-  const { push } = useSecondaryPage()
 
   return (
-    <ClickableCard className={className} onClick={() => push(toNote(originalNoteId ?? event))}>
+    <NavigableCard className={className} to={toNote(originalNoteId ?? event)}>
       <div
         className={cn(
           'clickable transition-all duration-200 [--image-strip-bleed-start:var(--image-strip-bleed)]',
@@ -50,6 +48,6 @@ export default function MainNoteCard({
         {!embedded && <StuffStats className="mt-3 px-4" stuff={event} />}
       </div>
       {!embedded && <Separator />}
-    </ClickableCard>
+    </NavigableCard>
   )
 }
