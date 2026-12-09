@@ -85,7 +85,7 @@ export class RendererStorageStore {
 
   private async readSnapshot(filePath: string): Promise<TLocalStorageSnapshot> {
     const encrypted = await fs.readFile(filePath)
-    const plaintext = this.crypto.decrypt(encrypted)
+    const plaintext = await this.crypto.decrypt(encrypted)
     const parsed: unknown = JSON.parse(plaintext)
     if (!isSnapshot(parsed)) throw new Error('Invalid renderer storage snapshot')
     return parsed
@@ -108,7 +108,7 @@ export class RendererStorageStore {
     await fs.mkdir(path.dirname(this.filePath), { recursive: true })
     await this.backUpCurrentFile()
 
-    const encrypted = this.crypto.encrypt(JSON.stringify(snapshot))
+    const encrypted = await this.crypto.encrypt(JSON.stringify(snapshot))
     const temporaryPath = `${this.filePath}.tmp`
     const handle = await fs.open(temporaryPath, 'w', 0o600)
     try {

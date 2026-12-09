@@ -1,15 +1,6 @@
 import 'websocket-polyfill'
 
-import {
-  app,
-  BrowserWindow,
-  nativeTheme,
-  net,
-  protocol,
-  safeStorage,
-  session,
-  shell
-} from 'electron'
+import { app, BrowserWindow, nativeTheme, net, protocol, session, shell } from 'electron'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
@@ -196,15 +187,17 @@ if (!gotSingleInstanceLock) {
       rendererOrigin = APP_ORIGIN
     }
 
-    const usePasswordBackend =
-      (await passwordCrypto.hasParams()) || !safeStorage.isEncryptionAvailable()
-    const storeCrypto = usePasswordBackend
-      ? safeStorage.isEncryptionAvailable()
-        ? // Existing files may still be safeStorage-encrypted; read both
-          // formats and converge to password format on the next save.
-          new MigratingStoreCrypto(passwordCrypto, new SafeStorageCrypto())
-        : passwordCrypto
-      : new SafeStorageCrypto()
+    const [hasPassword, safeStorageCrypto] = await Promise.all([
+      passwordCrypto.hasParams(),
+      SafeStorageCrypto.create()
+    ])
+    // Read both formats when there is already a password and the keychain is
+    // available. Subsequent saves use the password format.
+    const storeCrypto = safeStorageCrypto
+      ? hasPassword
+        ? new MigratingStoreCrypto(passwordCrypto, safeStorageCrypto)
+        : safeStorageCrypto
+      : passwordCrypto
     secrets = new SecretsStore(storeCrypto)
     rendererStorage = new RendererStorageStore(storeCrypto)
 
@@ -247,7 +240,7 @@ if (!gotSingleInstanceLock) {
       pomegranateAuthServer,
       rendererStorage,
       {
-        backend: usePasswordBackend ? 'password' : 'safeStorage',
+        backend: storeCrypto === safeStorageCrypto ? 'safeStorage' : 'password',
         passwordCrypto,
         secrets,
         rendererStorage

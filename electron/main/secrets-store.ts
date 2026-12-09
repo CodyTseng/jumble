@@ -45,7 +45,7 @@ export class SecretsStore {
       throw err
     }
     if (buf.length === 0) return {}
-    const text = this.crypto.decrypt(buf)
+    const text = await this.crypto.decrypt(buf)
     if (!text) return {}
     try {
       const parsed = JSON.parse(text)
@@ -76,7 +76,7 @@ export class SecretsStore {
       throw new Error('store crypto not ready — refusing to write secrets in plaintext')
     }
     const json = JSON.stringify(bundle ?? {})
-    const cipher = this.crypto.encrypt(json)
+    const cipher = await this.crypto.encrypt(json)
     const tmp = `${this.filePath}.tmp`
     await fs.writeFile(tmp, cipher, { mode: 0o600 })
     await fs.rename(tmp, this.filePath)
