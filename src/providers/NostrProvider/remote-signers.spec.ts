@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Nip46Pool } from '@/lib/nip46-pool'
 
 const mocks = vi.hoisted(() => ({
@@ -23,8 +23,15 @@ import { NostrConnectionSigner } from './nostrConnection.signer'
 
 const pubkey = 'a'.repeat(64)
 const relay = 'wss://localhost:7447/'
+beforeEach(() => {
+  vi.stubGlobal('document', {
+    location: { host: 'beta.jumble.social', origin: 'https://beta.jumble.social' }
+  })
+})
+
 afterEach(() => {
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -59,7 +66,11 @@ describe('remote signer failure cleanup', () => {
     ).resolves.toBe(userPubkey)
     await expect(signer.getPublicKey()).resolves.toBe(userPubkey)
     expect(remote.getPublicKey).toHaveBeenCalledOnce()
-    expect(remote.connect).toHaveBeenCalledOnce()
+    expect(remote.connect).toHaveBeenCalledExactlyOnceWith({
+      name: 'beta.jumble.social',
+      url: 'https://beta.jumble.social',
+      image: 'https://beta.jumble.social/pwa-192x192.png'
+    })
     await signer.close()
   })
 

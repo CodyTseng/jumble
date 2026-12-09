@@ -1,5 +1,6 @@
 import { openExternalUrl } from '@/lib/native-system'
 import { Nip46Pool } from '@/lib/nip46-pool'
+import { getNostrConnectClientMetadata } from '@/lib/nostr-connect'
 import client from '@/services/client.service'
 import { withSignerApproval } from '@/lib/signer-approval'
 import { ISigner, TDraftEvent } from '@/types'
@@ -46,7 +47,7 @@ export class BunkerSigner implements ISigner {
       })
       if (isInitialConnection) {
         await Promise.race([
-          this.signer.connect(),
+          this.signer.connect(getNostrConnectClientMetadata()),
           new Promise<never>((_, reject) =>
             setTimeout(() => reject(new Error('Bunker connect timeout')), connectTimeout)
           )
