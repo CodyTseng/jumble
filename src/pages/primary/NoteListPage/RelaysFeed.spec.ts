@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, createElement } from 'react'
+import relayInfoService from '@/services/relay-info.service'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import RelaysFeed from './RelaysFeed'
@@ -81,6 +82,22 @@ it('waits for every relay to confirm algorithmic ordering', async () => {
 
   await respond(slow, algoSoftware)
   expect(renderNormalFeed.mock.lastCall?.[0]).toMatchObject({ areAlgoRelays: true })
+})
+
+it('uses a cached ordinary relay even when the following relay has cold metadata', async () => {
+  const cached = 'wss://cached-ordinary.example/'
+  const slow = 'wss://cold-slow.example/'
+  const request = relayInfoService.getRelayInfo(cached)
+  await vi.waitFor(() => expect(pending.has('https://cached-ordinary.example/')).toBe(true))
+  await respond(cached, 'ordinary')
+  await request
+
+  await selectRelays(cached, slow)
+  expect(renderNormalFeed.mock.lastCall?.[0]).toMatchObject({
+    areAlgoRelays: false,
+    subRequests: [{ urls: [cached, slow], filter: {} }]
+  })
+  await respond(slow, algoSoftware)
 })
 
 it('ignores metadata from a relay feed that the user left', async () => {

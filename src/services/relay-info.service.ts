@@ -15,6 +15,7 @@ class RelayInfoService {
   }
 
   private awesomeRelayCollections: Promise<TAwesomeRelayCollection[]> | null = null
+  private fetchCache = new BoundedMap<string, Promise<TRelayInfo | undefined>>({ maxSize: 500 })
   private fetchDataloader = new DataLoader<string, TRelayInfo | undefined>(
     async (urls) => {
       const results = await Promise.allSettled(urls.map((url) => this._getRelayInfo(url)))
@@ -22,7 +23,7 @@ class RelayInfoService {
     },
     {
       maxBatchSize: 1,
-      cacheMap: new BoundedMap<string, Promise<TRelayInfo | undefined>>({ maxSize: 500 })
+      cacheMap: this.fetchCache
     }
   )
 
@@ -35,7 +36,8 @@ class RelayInfoService {
   }
 
   async getRelayInfo(url: string) {
-    return this.fetchDataloader.load(url)
+    // A DataLoader cache hit can wait for a different key in the same batch.
+    return this.fetchCache.get(url) ?? this.fetchDataloader.load(url)
   }
 
   async getAwesomeRelayCollections() {
