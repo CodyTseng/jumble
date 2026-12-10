@@ -132,6 +132,20 @@ describe('fetchStuffStats relay history', () => {
     expect(filters.every((filter: Filter) => filter.since === 110)).toBe(true)
   })
 
+  it('shares the same pending read and retries after it fails', async () => {
+    const note = makeEvent('e')
+    const pubkey = 'b'.repeat(64)
+    mocks.fetchEvents.mockRejectedValueOnce(new Error('relay failed'))
+    const first = stuffStats.fetchStuffStats(note, pubkey)
+    expect(stuffStats.fetchStuffStats({ ...note }, pubkey)).toBe(first)
+    await expect(first).rejects.toThrow('relay failed')
+    expect(mocks.fetchEvents).toHaveBeenCalledOnce()
+
+    mocks.fetchEvents.mockResolvedValueOnce([])
+    await stuffStats.fetchStuffStats(note, pubkey)
+    expect(mocks.fetchEvents).toHaveBeenCalledTimes(2)
+  })
+
   it('fetches a different account’s historical interactions with its new filters', async () => {
     const note = makeEvent('c')
     const pubkey = 'b'.repeat(64)

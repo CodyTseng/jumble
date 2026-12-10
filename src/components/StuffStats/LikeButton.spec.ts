@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import LikeButton from './LikeButton'
 
 const publish = vi.hoisted(() => vi.fn(async (draft) => ({ ...draft, id: 'reaction' })))
+const fetchStuffStats = vi.hoisted(() => vi.fn(async () => ({})))
 const screen = vi.hoisted(() => ({ small: false }))
 const preferences = vi.hoisted(() => ({ quickReaction: true, quickReactionEmoji: '❤️' }))
 const auth = vi.hoisted(() => ({ pubkey: 'author' as string | null }))
@@ -31,7 +32,7 @@ vi.mock('@/hooks/useStuffStatsById', () => ({
 vi.mock('@/hooks/useFilteredLikeCount', () => ({ useFilteredLikeCount: () => 0 }))
 vi.mock('@/services/client.service', () => ({ default: { getSeenEventRelayUrls: () => [] } }))
 vi.mock('@/services/stuff-stats.service', () => ({
-  default: { updateStuffStatsByEvents: vi.fn() }
+  default: { fetchStuffStats, updateStuffStatsByEvents: vi.fn() }
 }))
 vi.mock('@/lib/draft-event', () => ({
   createReactionDraftEvent: (_: unknown, emoji: string) => ({ content: emoji })
@@ -55,6 +56,7 @@ beforeEach(async () => {
   auth.pubkey = 'author'
   stats.current = { updatedAt: 1, likes: [] }
   publish.mockClear()
+  fetchStuffStats.mockClear()
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -390,4 +392,29 @@ it('updates the reaction for the current account and restores the default icon w
   auth.pubkey = 'no-reactions'
   await act(async () => root.render(createElement(LikeButton, { stuff: 'note' })))
   expect(trigger.querySelector('svg.lucide-smile-plus')).not.toBeNull()
+})
+
+it('starts signing while the relay is still loading stats and stays locked until publishing settles', async () => {
+  stats.current = {}
+  await act(async () => root.render(createElement(LikeButton, { stuff: 'note' })))
+  fetchStuffStats.mockImplementationOnce(
+    () => new Promise((resolve) => setTimeout(() => resolve({}), 20_000))
+  )
+  let finishPublish!: () => void
+  publish.mockImplementationOnce(
+    (draft) =>
+      new Promise((resolve) => {
+        finishPublish = () => resolve({ ...draft, id: 'reaction' })
+      })
+  )
+  const button = container.querySelector('button')!
+  await act(async () => button.click())
+  expect(fetchStuffStats).toHaveBeenCalledOnce()
+  expect(publish).toHaveBeenCalledOnce()
+  await act(async () => vi.advanceTimersByTimeAsync(11_000))
+  expect(button.disabled).toBe(true)
+  await act(async () => button.click())
+  expect(publish).toHaveBeenCalledOnce()
+  await act(async () => finishPublish())
+  expect(button.disabled).toBe(false)
 })

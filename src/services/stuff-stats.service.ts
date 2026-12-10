@@ -48,6 +48,7 @@ type TCachedStuffStats = Partial<TStuffStats> & {
 class StuffStatsService {
   static instance: StuffStatsService
   private stuffStatsMap = new BoundedMap<string, TCachedStuffStats>({ maxSize: 2_000 })
+  private pendingStats = new Map<string, Promise<TCachedStuffStats>>()
   private stuffStatsSubscribers = new Map<string, Set<() => void>>()
 
   constructor() {
@@ -57,7 +58,31 @@ class StuffStatsService {
     return StuffStatsService.instance
   }
 
-  async fetchStuffStats(stuff: Event | string, pubkey?: string | null) {
+  fetchStuffStats(stuff: Event | string, pubkey?: string | null) {
+    const isExternalContent = typeof stuff === 'string'
+    const seenOnRelays = isExternalContent ? [] : client.getSeenEventRelayUrls(stuff.id)
+    // A different event version, account or newly discovered relay needs its own read.
+    const requestKey = JSON.stringify([
+      isExternalContent,
+      isExternalContent ? stuff : stuff.id,
+      pubkey ?? null,
+      seenOnRelays
+    ])
+    const pending = this.pendingStats.get(requestKey)
+    if (pending) return pending
+
+    const request = this.loadStuffStats(stuff, seenOnRelays, pubkey).finally(() => {
+      this.pendingStats.delete(requestKey)
+    })
+    this.pendingStats.set(requestKey, request)
+    return request
+  }
+
+  private async loadStuffStats(
+    stuff: Event | string,
+    seenOnRelays: string[],
+    pubkey?: string | null
+  ) {
     const { event, externalContent } =
       typeof stuff === 'string'
         ? { event: undefined, externalContent: stuff }
@@ -171,7 +196,7 @@ class StuffStatsService {
     const relays = event
       ? getInteractionRelayUrls({
           authorReadRelays: relayList?.read ?? [],
-          seenOnRelays: client.getSeenEventRelayUrls(event.id),
+          seenOnRelays,
           isProtected: isProtectedEvent(event)
         })
       : mergeRelayUrls(5, getDefaultRelayUrls())
