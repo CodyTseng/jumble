@@ -23,8 +23,8 @@ vi.mock('@/providers/NostrProvider', () => ({
       _draft: unknown,
       options?: { beforeBroadcast?: (event: { pubkey: string }) => Promise<void> }
     ) => {
-      await relay.sign()
-      const event = { pubkey: 'self' }
+      const pubkey = (await relay.sign()) ?? 'self'
+      const event = { pubkey }
       await options?.beforeBroadcast?.(event)
       relay.broadcast(event)
       return event
@@ -189,3 +189,23 @@ it.each([false, true])(
     expect(relay.broadcast).toHaveBeenCalledTimes(exists ? 0 : 1)
   }
 )
+
+it('looks up the actual signing account even when stats are already loaded', async () => {
+  const stats = { updatedAt: 1, repostPubkeySet: new Set<string>() }
+  relay.getStats.mockReturnValue(stats)
+  relay.sign.mockResolvedValueOnce('other')
+  relay.fetch.mockImplementationOnce(async (_event, pubkey) => {
+    if (pubkey === 'other') stats.repostPubkeySet.add(pubkey)
+    return stats
+  })
+
+  await render(true)
+  await click('Repost')
+  const confirm = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+    (button) => button.textContent?.trim() === 'Repost'
+  )!
+  await act(async () => confirm.click())
+
+  expect(relay.fetch).toHaveBeenCalledExactlyOnceWith({ id: 'note' }, 'other')
+  expect(relay.broadcast).not.toHaveBeenCalled()
+})

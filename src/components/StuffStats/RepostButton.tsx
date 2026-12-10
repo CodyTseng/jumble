@@ -62,10 +62,17 @@ export default function RepostButton({ stuff }: { stuff: Event | string }) {
         const repost = createRepostDraftEvent(event)
         const evt = await publish(repost, {
           beforeBroadcast: async (signedEvent) => {
-            await statsRequest
-            if (
-              stuffStatsService.getStuffStats(stuffKey)?.repostPubkeySet?.has(signedEvent.pubkey)
-            ) {
+            const signingPubkey = signedEvent.pubkey
+            const hasReposted = () =>
+              stuffStatsService.getStuffStats(stuffKey)?.repostPubkeySet?.has(signingPubkey)
+            if (hasReposted()) throw ALREADY_REPOSTED
+
+            if (signingPubkey === pubkey) {
+              await statsRequest
+            } else {
+              await stuffStatsService.fetchStuffStats(event, signingPubkey)
+            }
+            if (hasReposted()) {
               throw ALREADY_REPOSTED
             }
           }
