@@ -37,9 +37,9 @@ vi.mock('@/services/dialog.service', () => ({ default: {} }))
 vi.mock('@/services/client.service', () => ({
   default: {
     fetchEvents: vi.fn(async () => []),
-    fetchRelayList: vi.fn(async () => ({ write: [], read: [], originalRelays: [] })),
-    determineTargetRelays: vi.fn(async () => []),
+    determineTargetRelays: vi.fn(async () => ['wss://relay.example/']),
     publishEvent: vi.fn(async () => undefined),
+    fetchRelayList: vi.fn(async () => ({ write: [], read: [], originalRelays: [] })),
     setOwnRelayUrls: vi.fn(),
     initUserIndexFromFollowings: vi.fn()
   }
