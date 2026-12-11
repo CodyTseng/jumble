@@ -50,8 +50,10 @@ export function registerIpcHandlers(
       manager.publish(url, event, timeoutMs, operationId)
   )
 
-  ipcMain.handle(IPC_CHANNELS.subscribe, (_e, subId: string, url: string, filters: Filter[]) =>
-    manager.subscribe(subId, url, filters)
+  ipcMain.handle(
+    IPC_CHANNELS.subscribe,
+    (_e, subId: string, url: string, filters: Filter[], closeOnDisconnect?: boolean) =>
+      manager.subscribe(subId, url, filters, closeOnDisconnect)
   )
 
   ipcMain.handle(IPC_CHANNELS.closeSub, (_e, subId: string) => manager.closeSub(subId))

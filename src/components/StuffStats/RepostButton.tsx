@@ -11,6 +11,7 @@ import { useStuff } from '@/hooks/useStuff'
 import { useStuffStatsById } from '@/hooks/useStuffStatsById'
 import { createRepostDraftEvent } from '@/lib/draft-event'
 import { formatError } from '@/lib/error'
+import { SignerApprovalCancelledError } from '@/lib/signer-approval'
 import { getNoteBech32Id } from '@/lib/event'
 import { cn } from '@/lib/utils'
 import { useNostr } from '@/providers/NostrProvider'
@@ -45,7 +46,6 @@ export default function RepostButton({ stuff }: { stuff: Event | string }) {
       if (!canRepost || !pubkey) return
 
       setReposting(true)
-      const timer = setTimeout(() => setReposting(false), 5000)
 
       try {
         const hasReposted = noteStats?.repostPubkeySet?.has(pubkey)
@@ -61,13 +61,13 @@ export default function RepostButton({ stuff }: { stuff: Event | string }) {
         const evt = await publish(repost)
         stuffStatsService.updateStuffStatsByEvents([evt])
       } catch (error) {
+        if (error instanceof SignerApprovalCancelledError) return
         const errors = formatError(error)
         errors.forEach((err) => {
           toast.error(`${t('Failed to repost')}: ${err}`, { duration: 10_000 })
         })
       } finally {
         setReposting(false)
-        clearTimeout(timer)
       }
     })
   }

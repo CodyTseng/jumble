@@ -14,6 +14,7 @@ type RelaySubscriptionHandlers = {
   startLogin?: () => void
   receivedEvent?: (relay: IRelay, id: string) => void
   alreadyHaveEvent?: (id: string) => boolean
+  closeOnDisconnect?: boolean
   getAuthenticator?: () => ((relay: IRelay) => Promise<void>) | undefined
 }
 
@@ -178,6 +179,7 @@ export function subscribeRelays(
           settleEose(state)
           settleClose(url, state, reason)
         },
+        closeOnDisconnect: handlers.closeOnDisconnect,
         eoseTimeout: RELAY_SUBSCRIPTION_EOSE_TIMEOUT
       })
       if (closedByCaller) sub.close()

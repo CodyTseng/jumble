@@ -14,6 +14,7 @@ export type TSubHandlers = {
   oneose?: (complete?: boolean) => void
   onclose?: (reason: string) => void
   eoseTimeout?: number
+  closeOnDisconnect?: boolean
 }
 
 export interface IRelay {

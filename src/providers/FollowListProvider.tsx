@@ -6,6 +6,7 @@ import { createContext, useContext, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNostr } from './NostrProvider'
 import { formatError } from '@/lib/error'
+import { SignerApprovalCancelledError } from '@/lib/signer-approval'
 import { toast } from 'sonner'
 
 type TFollowListContext = {
@@ -55,6 +56,7 @@ export function FollowListProvider({ children }: { children: React.ReactNode }) 
       if (newFollowListEvent.pubkey !== accountPubkey) return
       await updateFollowListEvent(newFollowListEvent)
     } catch (error) {
+      if (error instanceof SignerApprovalCancelledError) return
       const errors = formatError(error)
       errors.forEach((err) => {
         toast.error(`Failed to follow: ${err}`, { duration: 10_000 })
@@ -77,6 +79,7 @@ export function FollowListProvider({ children }: { children: React.ReactNode }) 
       if (newFollowListEvent.pubkey !== accountPubkey) return
       await updateFollowListEvent(newFollowListEvent)
     } catch (error) {
+      if (error instanceof SignerApprovalCancelledError) return
       const errors = formatError(error)
       errors.forEach((err) => {
         toast.error(`Failed to unfollow: ${err}`, { duration: 10_000 })

@@ -29,8 +29,8 @@ const bridge: TElectronBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.setNetworkOnline, online),
     publish: (url: string, event: NEvent, timeoutMs: number, operationId?: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.publish, url, event, timeoutMs, operationId),
-    subscribe: (subId: string, url: string, filters: Filter[]) =>
-      ipcRenderer.invoke(IPC_CHANNELS.subscribe, subId, url, filters),
+    subscribe: (subId: string, url: string, filters: Filter[], closeOnDisconnect?: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.subscribe, subId, url, filters, closeOnDisconnect),
     closeSub: (subId: string) => ipcRenderer.invoke(IPC_CHANNELS.closeSub, subId),
     auth: (url: string) => ipcRenderer.invoke(IPC_CHANNELS.auth, url),
     close: (urls?: string[]) => ipcRenderer.invoke(IPC_CHANNELS.close, urls),

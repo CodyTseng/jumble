@@ -1,67 +1,79 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  cancelSignerApprovals,
+  getSignerApprovalSnapshot,
+  SignerApprovalCancelledError,
+  withSignerApproval
+} from './signer-approval'
 
 describe('signer approval status', () => {
+  beforeEach(() => vi.useFakeTimers())
   afterEach(() => {
+    cancelSignerApprovals()
     vi.useRealTimers()
-    vi.resetModules()
   })
 
-  it('appears after a delay and hides when signing finishes', async () => {
-    vi.useFakeTimers()
-    const signerApproval = await import('./signer-approval')
-    let resolveSigning!: (value: string) => void
-    const signing = signerApproval.withSignerApproval(
-      new Promise<string>((resolve) => {
-        resolveSigning = resolve
-      })
-    )
+  it('appears after a delay and still accepts approval after 30 seconds', async () => {
+    const reply = pendingReply()
+    const signing = withSignerApproval(() => reply.promise)
 
-    expect(signerApproval.getSignerApprovalSnapshot()).toBe(false)
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(signerApproval.getSignerApprovalSnapshot()).toBe(true)
+    expect(getSignerApprovalSnapshot()).toBe(false)
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(getSignerApprovalSnapshot()).toBe(true)
 
-    resolveSigning('signed')
+    reply.resolve('signed')
     await expect(signing).resolves.toBe('signed')
-    expect(signerApproval.getSignerApprovalSnapshot()).toBe(false)
+    expect(getSignerApprovalSnapshot()).toBe(false)
   })
 
-  it('stays hidden for the current batch after being dismissed', async () => {
-    vi.useFakeTimers()
-    const signerApproval = await import('./signer-approval')
-    let resolveSigning!: () => void
-    const signing = signerApproval.withSignerApproval(
-      new Promise<void>((resolve) => {
-        resolveSigning = resolve
-      })
-    )
+  it('cancels the current batch and discards late signatures without affecting a retry', async () => {
+    const reply = pendingReply()
+    const lateError = pendingReply()
+    const publish = vi.fn()
+    const first = withSignerApproval(() => reply.promise).then(publish)
+    const second = withSignerApproval(() => lateError.promise).then(publish)
+    const results = Promise.allSettled([first, second])
 
     await vi.advanceTimersByTimeAsync(1_000)
-    signerApproval.dismissSignerApproval()
-    expect(signerApproval.getSignerApprovalSnapshot()).toBe(false)
+    cancelSignerApprovals()
+    expect(await results).toEqual([
+      { status: 'rejected', reason: expect.any(SignerApprovalCancelledError) },
+      { status: 'rejected', reason: expect.any(SignerApprovalCancelledError) }
+    ])
+    expect(getSignerApprovalSnapshot()).toBe(false)
 
-    let resolveConcurrentSigning!: () => void
-    const concurrentSigning = signerApproval.withSignerApproval(
-      new Promise<void>((resolve) => {
-        resolveConcurrentSigning = resolve
-      })
-    )
+    const retry = withSignerApproval(async () => 'retry').then(publish)
+    reply.resolve('late signature')
+    lateError.reject(new Error('late rejection'))
+    await retry
+    expect(publish.mock.calls).toEqual([['retry']])
+  })
+
+  it('cancels a single publish attempt and propagates a real signer error', async () => {
+    const attempt = new AbortController()
+    const slowReply = pendingReply()
+    const failure = pendingReply()
+    const signing = withSignerApproval(() => slowReply.promise, attempt.signal)
+    const other = withSignerApproval(() => failure.promise)
+
     await vi.advanceTimersByTimeAsync(1_000)
-    expect(signerApproval.getSignerApprovalSnapshot()).toBe(false)
+    attempt.abort()
+    await expect(signing).rejects.toBe(attempt.signal.reason)
+    expect(getSignerApprovalSnapshot()).toBe(true)
 
-    resolveSigning()
-    resolveConcurrentSigning()
-    await Promise.all([signing, concurrentSigning])
-
-    let resolveNextSigning!: () => void
-    const nextSigning = signerApproval.withSignerApproval(
-      new Promise<void>((resolve) => {
-        resolveNextSigning = resolve
-      })
-    )
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(signerApproval.getSignerApprovalSnapshot()).toBe(true)
-
-    resolveNextSigning()
-    await nextSigning
+    const error = new Error('Signer rejected the signature')
+    failure.reject(error)
+    await expect(other).rejects.toBe(error)
+    expect(getSignerApprovalSnapshot()).toBe(false)
   })
 })
+
+function pendingReply() {
+  let resolve!: (value: string) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<string>((onResolve, onReject) => {
+    resolve = onResolve
+    reject = onReject
+  })
+  return { promise, resolve, reject }
+}
