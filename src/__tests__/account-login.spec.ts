@@ -37,6 +37,8 @@ vi.mock('@/services/dialog.service', () => ({ default: {} }))
 vi.mock('@/services/client.service', () => ({
   default: {
     fetchEvents: vi.fn(async () => []),
+    determineTargetRelays: vi.fn(async () => ['wss://relay.example/']),
+    publishEvent: vi.fn(async () => undefined),
     fetchRelayList: vi.fn(async () => ({ write: [], read: [], originalRelays: [] })),
     setOwnRelayUrls: vi.fn(),
     initUserIndexFromFollowings: vi.fn()
@@ -369,4 +371,31 @@ describe.each([false, true])('login replacement (native storage: %s)', (enabled)
       if (action !== 'remove') expect(storage.findAccount(saved)).toMatchObject(saved)
     }
   )
+})
+
+it('signs before the broadcast guard settles and skips relay delivery when the guard rejects', async () => {
+  native.enabled = false
+  await mount()
+  const client = (await import('@/services/client.service')).default
+  const sign = vi.spyOn(context.signer!, 'signEvent')
+  let rejectGuard!: (error: Error) => void
+  const guard = vi.fn(
+    () =>
+      new Promise<void>((_, reject) => {
+        rejectGuard = reject
+      })
+  )
+  const pending = context.publish(
+    { kind: 6, content: '', tags: [], created_at: 1 },
+    {
+      beforeBroadcast: guard
+    }
+  )
+  const rejected = expect(pending).rejects.toThrow('already reposted')
+  await vi.waitFor(() => expect(guard).toHaveBeenCalledWith(expect.objectContaining({ pubkey })))
+  expect(sign).toHaveBeenCalledOnce()
+  expect(client.publishEvent).not.toHaveBeenCalled()
+  rejectGuard(new Error('already reposted'))
+  await rejected
+  expect(client.publishEvent).not.toHaveBeenCalled()
 })

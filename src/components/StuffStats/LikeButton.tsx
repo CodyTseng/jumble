@@ -35,6 +35,7 @@ export default function LikeButton({ stuff }: { stuff: Event | string }) {
   const enableQuickReaction = quickReaction
   const { event, externalContent, stuffKey } = useStuff(stuff)
   const [liking, setLiking] = useState(false)
+  const likingRef = useRef(false)
   const [isEmojiReactionsOpen, setIsEmojiReactionsOpen] = useState(false)
   const [isPickerOpen, setIsPickerOpen] = useState(false)
   const likeCount = useFilteredLikeCount(stuffKey)
@@ -82,14 +83,14 @@ export default function LikeButton({ stuff }: { stuff: Event | string }) {
 
   const like = async (emoji: string | TEmoji) => {
     checkLogin(async () => {
-      if (liking || !pubkey) return
+      if (likingRef.current || !pubkey) return
 
+      likingRef.current = true
       setLiking(true)
-      const timer = setTimeout(() => setLiking(false), 10_000)
 
       try {
         if (!noteStats?.updatedAt) {
-          await stuffStatsService.fetchStuffStats(event ?? stuffKey, pubkey)
+          void stuffStatsService.fetchStuffStats(event ?? stuffKey, pubkey).catch(() => {})
         }
 
         const reaction = event
@@ -104,8 +105,8 @@ export default function LikeButton({ stuff }: { stuff: Event | string }) {
           toast.error(`${t('Failed to like')}: ${err}`, { duration: 10_000 })
         })
       } finally {
+        likingRef.current = false
         setLiking(false)
-        clearTimeout(timer)
       }
     })
   }
@@ -174,7 +175,7 @@ export default function LikeButton({ stuff }: { stuff: Event | string }) {
   const trigger = (
     <button
       ref={triggerRef}
-      className="flex h-full cursor-pointer items-center gap-1 px-3 text-muted-foreground select-none [-webkit-touch-callout:none] enabled:hover:text-red-400"
+      className="text-muted-foreground flex h-full cursor-pointer items-center gap-1 px-3 select-none [-webkit-touch-callout:none] enabled:hover:text-red-400"
       title={t('Like')}
       disabled={liking}
       onClick={handleClick}

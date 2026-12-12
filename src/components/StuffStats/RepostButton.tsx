@@ -18,11 +18,13 @@ import { useScreenSize } from '@/providers/ScreenSizeProvider'
 import stuffStatsService from '@/services/stuff-stats.service'
 import { Loader, PencilLine, Repeat } from 'lucide-react'
 import { Event } from 'nostr-tools'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import PostEditor from '../PostEditor'
 import { formatCount } from './utils'
+
+const ALREADY_REPOSTED = Symbol('already reposted')
 
 export default function RepostButton({ stuff }: { stuff: Event | string }) {
   const { t } = useTranslation()
@@ -32,6 +34,7 @@ export default function RepostButton({ stuff }: { stuff: Event | string }) {
   const noteStats = useStuffStatsById(stuffKey)
   const repostCount = useFilteredRepostCount(stuffKey)
   const [reposting, setReposting] = useState(false)
+  const repostingRef = useRef(false)
   const [isPostDialogOpen, setIsPostDialogOpen] = useState(false)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const hasReposted = useMemo(() => {
@@ -42,32 +45,48 @@ export default function RepostButton({ stuff }: { stuff: Event | string }) {
 
   const repost = async () => {
     checkLogin(async () => {
-      if (!canRepost || !pubkey) return
+      if (repostingRef.current || !event || !pubkey) return
+      const currentStats = stuffStatsService.getStuffStats(stuffKey)
+      if (currentStats?.repostPubkeySet?.has(pubkey)) return
 
+      repostingRef.current = true
       setReposting(true)
-      const timer = setTimeout(() => setReposting(false), 5000)
 
       try {
-        const hasReposted = noteStats?.repostPubkeySet?.has(pubkey)
-        if (hasReposted) return
-        if (!noteStats?.updatedAt) {
-          const noteStats = await stuffStatsService.fetchStuffStats(stuff, pubkey)
-          if (noteStats.repostPubkeySet?.has(pubkey)) {
-            return
-          }
-        }
+        const statsRequest = currentStats?.updatedAt
+          ? undefined
+          : stuffStatsService.fetchStuffStats(event, pubkey)
+        // Signing can fail before the stats request settles.
+        void statsRequest?.catch(() => {})
 
         const repost = createRepostDraftEvent(event)
-        const evt = await publish(repost)
+        const evt = await publish(repost, {
+          beforeBroadcast: async (signedEvent) => {
+            const signingPubkey = signedEvent.pubkey
+            const hasReposted = () =>
+              stuffStatsService.getStuffStats(stuffKey)?.repostPubkeySet?.has(signingPubkey)
+            if (hasReposted()) throw ALREADY_REPOSTED
+
+            if (signingPubkey === pubkey) {
+              await statsRequest
+            } else {
+              await stuffStatsService.fetchStuffStats(event, signingPubkey)
+            }
+            if (hasReposted()) {
+              throw ALREADY_REPOSTED
+            }
+          }
+        })
         stuffStatsService.updateStuffStatsByEvents([evt])
       } catch (error) {
+        if (error === ALREADY_REPOSTED) return
         const errors = formatError(error)
         errors.forEach((err) => {
           toast.error(`${t('Failed to repost')}: ${err}`, { duration: 10_000 })
         })
       } finally {
+        repostingRef.current = false
         setReposting(false)
-        clearTimeout(timer)
       }
     })
   }

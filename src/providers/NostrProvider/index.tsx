@@ -56,6 +56,7 @@ import { NsecSigner } from './nsec.signer'
 
 type TEventPublishOptions = TPublishOptions & {
   attempt?: PublishAttempt
+  beforeBroadcast?: (event: Event) => Promise<void>
 }
 
 type TNostrContext = {
@@ -896,20 +897,9 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     return event as VerifiedEvent
   }
 
-  const publishSignedEvent = async (
-    event: Event,
-    options: TPublishOptions = {},
-    beforeBroadcast?: () => void
-  ) => {
-    const relays = await client.determineTargetRelays(event, options)
-    beforeBroadcast?.()
-    await client.publishEvent(relays, event)
-    return event
-  }
-
   const publish = async (
     draftEvent: TDraftEvent,
-    { minPow = 0, attempt, ...options }: TEventPublishOptions = {}
+    { minPow = 0, attempt, beforeBroadcast, ...options }: TEventPublishOptions = {}
   ) => {
     if (!account || !signer || account.signerType === 'npub') {
       throw new Error('You need to login first')
@@ -953,10 +943,16 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     }
 
     checkAttempt()
-    return publishSignedEvent(event, options, () => {
+    const relays = await client.determineTargetRelays(event, options)
+    if (beforeBroadcast) {
       checkAttempt()
-      attempt?.beginBroadcast()
-    })
+      await beforeBroadcast(event)
+      if (!isSameAccount(currentAccount.current, account)) throw new Error(t('Cancelled'))
+    }
+    checkAttempt()
+    attempt?.beginBroadcast()
+    await client.publishEvent(relays, event)
+    return event
   }
 
   const attemptDelete = async (targetEvent: Event) => {
