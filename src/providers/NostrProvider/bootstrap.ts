@@ -1,5 +1,5 @@
 import { ApplicationDataKey, ExtendedKind } from '@/constants'
-import { getReplaceableEventIdentifier } from '@/lib/event'
+import { compareEvents, getReplaceableEventIdentifier } from '@/lib/event'
 import { getRelayListFromEvent } from '@/lib/event-metadata'
 import { getDefaultRelayUrls } from '@/lib/relay'
 import client from '@/services/client.service'
@@ -109,8 +109,7 @@ export async function bootstrapAccount(
 
   const apply = (event: Event) => {
     const previous = latest.get(event.kind)
-    // Match IndexedDB's rule for events with the same timestamp.
-    if (previous && previous.created_at >= event.created_at) return
+    if (previous && compareEvents(previous, event) >= 0) return
     latest.set(event.kind, event)
     if (event.kind === kinds.RelayList) {
       relayList = getRelayListFromEvent(event, storage.getFilterOutOnionRelays())
@@ -146,7 +145,8 @@ export async function bootstrapAccount(
       }
       return
     }
-    if ((latest.get(event.kind)?.created_at ?? -1) >= event.created_at) return
+    const previous = latest.get(event.kind)
+    if (previous && compareEvents(previous, event) >= 0) return
     if (event.kind === ExtendedKind.BLOSSOM_SERVER_LIST) {
       await client.updateBlossomServerListEventCache(event)
       return

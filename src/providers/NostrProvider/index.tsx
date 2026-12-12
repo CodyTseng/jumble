@@ -8,7 +8,7 @@ import {
   createDeletionRequestDraftEvent,
   createSeenNotificationsAtDraftEvent
 } from '@/lib/draft-event'
-import { isProtectedEvent, minePow } from '@/lib/event'
+import { compareEvents, isProtectedEvent, minePow } from '@/lib/event'
 import { getProfileFromEvent, getRelayListFromEvent } from '@/lib/event-metadata'
 import { formatPubkey, pubkeyToNpub } from '@/lib/pubkey'
 import type { PublishAttempt } from '@/lib/publish-attempt'
@@ -854,7 +854,7 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     await indexedDb.putDecryptedContent(muteListEvent.id, JSON.stringify(privateTags))
     if (currentAccount.current !== account) return
     setMuteListEvent((current) =>
-      current && current.created_at > muteListEvent.created_at ? current : muteListEvent
+      current && compareEvents(current, muteListEvent) >= 0 ? current : muteListEvent
     )
   }
 
@@ -900,7 +900,7 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     }
     if (currentAccount.current !== account) return
     setPinnedUsersEvent((current) =>
-      current && current.created_at > newPinnedUsersEvent.created_at ? current : newPinnedUsersEvent
+      current && compareEvents(current, newPinnedUsersEvent) >= 0 ? current : newPinnedUsersEvent
     )
   }
 

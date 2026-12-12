@@ -1,4 +1,5 @@
 import { ApplicationDataKey } from '@/constants'
+import { compareEvents } from '@/lib/event-core'
 import { subscribeRelays } from '@/lib/relay-subscription'
 import client from '@/services/client.service'
 import indexedDb from '@/services/indexed-db.service'
@@ -121,7 +122,7 @@ describe('account startup', () => {
     vi.mocked(indexedDb.getReplaceableEvent).mockImplementation(async (_, kind) => cache.get(kind))
     vi.mocked(indexedDb.putReplaceableEvent).mockImplementation(async (event) => {
       const previous = cache.get(event.kind)
-      if (previous && previous.created_at >= event.created_at) return previous
+      if (previous && compareEvents(previous, event) >= 0) return previous
       cache.set(event.kind, event)
       return event
     })
@@ -190,6 +191,23 @@ describe('account startup', () => {
     expect(view.applyEvent.mock.calls).toEqual([[cached], [newer]])
     expect(view.setNotificationsSeenAt.mock.calls).toEqual([[10]])
     expect(storage.setLastReadNotificationTime).not.toHaveBeenCalled()
+  })
+
+  it('replaces a cached event with a smaller ID at the same timestamp', async () => {
+    const cached = { ...event(kinds.Metadata, 20), id: 'b'.repeat(64) }
+    const preferred = { ...cached, id: 'a'.repeat(64) }
+    const discarded = { ...cached, id: 'c'.repeat(64) }
+    await indexedDb.putReplaceableEvent(cached)
+    mockRelays({
+      [fast]: [{ after: 100, event: preferred }, { after: 200 }],
+      [slow]: [{ after: 300, event: discarded }, { after: 400 }]
+    })
+    const { view, done } = start()
+    await vi.advanceTimersByTimeAsync(1000)
+    await done
+    expect(view.applyEvent.mock.calls).toEqual([[cached], [preferred]])
+    expect(indexedDb.putReplaceableEvent).not.toHaveBeenCalledWith(discarded)
+    await expect(indexedDb.getReplaceableEvent(pubkey, kinds.Metadata)).resolves.toEqual(preferred)
   })
 
   it('loads interactions from cached write relays before the default relays settle', async () => {
