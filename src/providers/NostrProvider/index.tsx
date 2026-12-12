@@ -267,9 +267,19 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     }
     void bootstrapAccount(pubkey, controller.signal, {
       isCurrent: () => currentAccount.current === account,
-      applyEvent: (event) => eventSetters[event.kind]?.(event),
-      setRelayList,
-      setNotificationsSeenAt
+      applyUpdate: (update) => {
+        switch (update.type) {
+          case 'relayList':
+            setRelayList(update.relayList)
+            break
+          case 'notificationsSeenAt':
+            setNotificationsSeenAt(update.time)
+            break
+          case 'event':
+            eventSetters[update.event.kind]?.(update.event)
+            break
+        }
+      }
     }).catch((error) => console.error('Account data initialization failed:', error))
 
     return () => controller.abort()

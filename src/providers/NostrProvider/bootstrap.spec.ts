@@ -8,7 +8,7 @@ import stuffStatsService from '@/services/stuff-stats.service'
 import type { IRelayPool } from '@/types/relay-pool'
 import { type Event, type Filter, kinds, matchFilters } from 'nostr-tools'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bootstrapAccount } from './bootstrap'
+import { type AccountUpdate, bootstrapAccount } from './bootstrap'
 
 const fast = 'wss://fast.example/'
 const slow = 'wss://slow.example/'
@@ -104,14 +104,14 @@ function queryUntilSettled(urls: string[], filter: Filter) {
 
 function start() {
   const controller = new AbortController()
-  const view = {
-    isCurrent: vi.fn(() => true),
-    applyEvent: vi.fn(),
-    setRelayList: vi.fn(),
-    setNotificationsSeenAt: vi.fn()
-  }
-  const done = bootstrapAccount(pubkey, controller.signal, view)
-  return { controller, view, done }
+  const isCurrent = vi.fn(() => true)
+  const applyUpdate = vi.fn<(update: AccountUpdate) => void>()
+  const updates = <Type extends AccountUpdate['type']>(type: Type) =>
+    applyUpdate.mock.calls
+      .map(([update]) => update)
+      .filter((update): update is Extract<AccountUpdate, { type: Type }> => update.type === type)
+  const done = bootstrapAccount(pubkey, controller.signal, { isCurrent, applyUpdate })
+  return { controller, isCurrent, updates, done }
 }
 
 describe('account startup', () => {
@@ -149,12 +149,16 @@ describe('account startup', () => {
       })
       previousProfile(profiles[0])
     })()
-    const { controller, view, done } = start()
+    const { controller, updates, done } = start()
 
     await vi.advanceTimersByTimeAsync(300)
-    expect(view.applyEvent).toHaveBeenCalledWith(profile)
-    expect(view.applyEvent).toHaveBeenCalledWith(follows)
-    expect(view.setRelayList).toHaveBeenLastCalledWith(expect.objectContaining({ write: [write] }))
+    expect(updates('event')).toEqual(
+      expect.arrayContaining([
+        { type: 'event', event: profile },
+        { type: 'event', event: follows }
+      ])
+    )
+    expect(updates('relayList').at(-1)?.relayList.write).toEqual([write])
     expect(previousProfile).not.toHaveBeenCalled()
 
     await vi.advanceTimersByTimeAsync(19_699)
@@ -182,14 +186,14 @@ describe('account startup', () => {
       ]
     })
     vi.mocked(storage.getLastReadNotificationTime).mockReturnValue(10)
-    const { view, done } = start()
+    const { updates, done } = start()
     await vi.advanceTimersByTimeAsync(200)
-    expect(view.applyEvent.mock.calls).toEqual([[cached]])
+    expect(updates('event').map(({ event }) => event)).toEqual([cached])
     vi.mocked(storage.getLastReadNotificationTime).mockReturnValue(100)
     await vi.advanceTimersByTimeAsync(1000)
     await done
-    expect(view.applyEvent.mock.calls).toEqual([[cached], [newer]])
-    expect(view.setNotificationsSeenAt.mock.calls).toEqual([[10]])
+    expect(updates('event').map(({ event }) => event)).toEqual([cached, newer])
+    expect(updates('notificationsSeenAt').map(({ time }) => time)).toEqual([10])
     expect(storage.setLastReadNotificationTime).not.toHaveBeenCalled()
   })
 
@@ -202,10 +206,10 @@ describe('account startup', () => {
       [fast]: [{ after: 100, event: preferred }, { after: 200 }],
       [slow]: [{ after: 300, event: discarded }, { after: 400 }]
     })
-    const { view, done } = start()
+    const { updates, done } = start()
     await vi.advanceTimersByTimeAsync(1000)
     await done
-    expect(view.applyEvent.mock.calls).toEqual([[cached], [preferred]])
+    expect(updates('event').map(({ event }) => event)).toEqual([cached, preferred])
     expect(indexedDb.putReplaceableEvent).not.toHaveBeenCalledWith(discarded)
     await expect(indexedDb.getReplaceableEvent(pubkey, kinds.Metadata)).resolves.toEqual(preferred)
   })
@@ -219,10 +223,10 @@ describe('account startup', () => {
       [fast]: [{ after: 50, event: outdatedMailbox }, { after: 200 }],
       [write]: [{ after: 100, event: reaction }, { after: 200 }]
     })
-    const { controller, view, done } = start()
+    const { controller, updates, done } = start()
     await vi.advanceTimersByTimeAsync(100)
     expect(stuffStatsService.updateStuffStatsByEvents).toHaveBeenCalledExactlyOnceWith([reaction])
-    expect(view.setRelayList).toHaveBeenLastCalledWith(expect.objectContaining({ write: [write] }))
+    expect(updates('relayList').at(-1)?.relayList.write).toEqual([write])
     expect(client.initUserIndexFromFollowings).not.toHaveBeenCalled()
     controller.abort()
     await done
@@ -238,14 +242,14 @@ describe('account startup', () => {
         })
     )
     const close = mockRelays({ [fast]: [{ after: 100, event: profile }] })
-    const { controller, view, done } = start()
+    const { controller, isCurrent, updates, done } = start()
     await vi.advanceTimersByTimeAsync(100)
-    view.isCurrent.mockReturnValue(false)
+    isCurrent.mockReturnValue(false)
     controller.abort()
     finishWrite(profile)
     await done
     expect(close.mock.calls).toEqual([[fast], [slow]])
-    expect(view.applyEvent).not.toHaveBeenCalled()
+    expect(updates('event')).toEqual([])
     expect(client.initUserIndexFromFollowings).not.toHaveBeenCalled()
   })
 })

@@ -9,6 +9,11 @@ import stuffStatsService from '@/services/stuff-stats.service'
 import { type Event, type Filter, kinds } from 'nostr-tools'
 import type { TRelayList } from '@/types'
 
+export type AccountUpdate =
+  | { type: 'event'; event: Event }
+  | { type: 'relayList'; relayList: TRelayList }
+  | { type: 'notificationsSeenAt'; time: number }
+
 const accountKinds = [
   kinds.Metadata,
   kinds.Contacts,
@@ -57,14 +62,10 @@ export async function bootstrapAccount(
   signal: AbortSignal,
   {
     isCurrent,
-    applyEvent,
-    setRelayList,
-    setNotificationsSeenAt
+    applyUpdate
   }: {
     isCurrent: () => boolean
-    applyEvent: (event: Event) => void
-    setRelayList: (list: TRelayList) => void
-    setNotificationsSeenAt: (time: number) => void
+    applyUpdate: (update: AccountUpdate) => void
   }
 ) {
   const active = () => !signal.aborted && isCurrent()
@@ -113,7 +114,7 @@ export async function bootstrapAccount(
     latest.set(event.kind, event)
     if (event.kind === kinds.RelayList) {
       relayList = getRelayListFromEvent(event, storage.getFilterOutOnionRelays())
-      setRelayList(relayList)
+      applyUpdate({ type: 'relayList', relayList })
       const relays = [...new Set(relayList.write)].slice(0, 4)
       readInteractions(relays)
       const nextRelays = relays.filter((url) => !defaultRelays.includes(url))
@@ -130,7 +131,7 @@ export async function bootstrapAccount(
         : undefined
       previousRead?.stop()
     } else {
-      applyEvent(event)
+      applyUpdate({ type: 'event', event })
     }
   }
 
@@ -141,7 +142,7 @@ export async function bootstrapAccount(
       const previous = storage.getLastReadNotificationTime(pubkey)
       if (event.created_at > previous) {
         storage.setLastReadNotificationTime(pubkey, event.created_at)
-        setNotificationsSeenAt(event.created_at)
+        applyUpdate({ type: 'notificationsSeenAt', time: event.created_at })
       }
       return
     }
@@ -165,8 +166,8 @@ export async function bootstrapAccount(
     }
   }
 
-  setRelayList(relayList)
-  setNotificationsSeenAt(storage.getLastReadNotificationTime(pubkey))
+  applyUpdate({ type: 'relayList', relayList })
+  applyUpdate({ type: 'notificationsSeenAt', time: storage.getLastReadNotificationTime(pubkey) })
   const cached = await Promise.all(
     [kinds.RelayList, ...accountKinds].map((kind) =>
       indexedDb.getReplaceableEvent(pubkey, kind).catch((error) => {
