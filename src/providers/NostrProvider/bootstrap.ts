@@ -10,6 +10,10 @@ import { type Event, type Filter, kinds } from 'nostr-tools'
 import type { TRelayList } from '@/types'
 
 export type AccountUpdate =
+  | { type: 'relayListReady'; onChange: (event: Event) => void }
+  | { type: 'reading' }
+  | { type: 'accountDataReady'; complete: boolean }
+  | { type: 'readFailed'; retry: () => void }
   | { type: 'event'; event: Event }
   | { type: 'relayList'; relayList: TRelayList }
   | { type: 'notificationsSeenAt'; time: number }
@@ -31,12 +35,14 @@ function readAccountEvents(
   urls: string[],
   filters: Filter[],
   handleEvent: (event: Event) => Promise<void>,
-  signal: AbortSignal
+  signal: AbortSignal,
+  onReadComplete?: (url: string) => void
 ) {
   const pending = new Set<Promise<void>>()
   let stop!: () => void
   const done = new Promise<void>((resolve) => {
     const sub = client.subscribe(urls, filters, {
+      onReadComplete,
       onevent: (event) => {
         const task = handleEvent(event)
           .catch((error) => console.error('Failed to load account event:', error))
@@ -78,10 +84,20 @@ export async function bootstrapAccount(
       '#d': [ApplicationDataKey.NOTIFICATIONS_SEEN_AT]
     }
   ]
+  const completed = new Set<string>()
+  const markComplete = (url: string) => completed.add(url)
   const latest = new Map<number, Event>()
   let relayList = getRelayListFromEvent()
-  let writeRelays: string[] = []
+  const initialWrites = (list: TRelayList) => [...new Set(list.write)].slice(0, 4)
+  let writes = initialWrites(relayList)
+  let mailboxReady = false
+  let revision = 0
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let retryDelay = 30_000
+  signal.addEventListener('abort', () => clearTimeout(retryTimer), { once: true })
+  let pendingRead: ReturnType<typeof readAccountEvents> | undefined
   let writeRead: ReturnType<typeof readAccountEvents> | undefined
+  const writeReads: Promise<void>[] = []
   let interactionRelays: string[] = []
   let interactionRead: ReturnType<typeof readAccountEvents> | undefined
 
@@ -108,28 +124,34 @@ export async function bootstrapAccount(
     previousRead?.stop()
   }
 
-  const apply = (event: Event) => {
+  const apply = (event: Event, local = false) => {
     const previous = latest.get(event.kind)
     if (previous && compareEvents(previous, event) >= 0) return
     latest.set(event.kind, event)
     if (event.kind === kinds.RelayList) {
       relayList = getRelayListFromEvent(event, storage.getFilterOutOnionRelays())
       applyUpdate({ type: 'relayList', relayList })
-      const relays = [...new Set(relayList.write)].slice(0, 4)
-      readInteractions(relays)
-      const nextRelays = relays.filter((url) => !defaultRelays.includes(url))
-      if (
-        nextRelays.length === writeRelays.length &&
-        nextRelays.every((url) => writeRelays.includes(url))
-      ) {
-        return
+      // At startup retain the existing fan-out limit. After an explicit change,
+      // check every newly configured write relay, even beyond the first four.
+      const next = mailboxReady ? [...new Set(relayList.write)] : initialWrites(relayList)
+      readInteractions(next)
+      if (next.length === writes.length && next.every((url) => writes.includes(url))) return
+      if (mailboxReady) {
+        applyUpdate({ type: 'reading' })
+        for (const url of next) {
+          // The recovering default relay may itself be a new write target.
+          if (!writes.includes(url) && (local || !defaultRelays.includes(url)))
+            completed.delete(url)
+        }
       }
-      const previousRead = writeRead
-      writeRelays = nextRelays
-      writeRead = nextRelays.length
-        ? readAccountEvents(nextRelays, accountFilters, handleEvent, signal)
+      writes = next
+      const targets = writes.filter((url) => !defaultRelays.includes(url) && !completed.has(url))
+      writeRead?.stop()
+      writeRead = targets.length
+        ? readAccountEvents(targets, accountFilters, handleEvent, signal, markComplete)
         : undefined
-      previousRead?.stop()
+      // A replaced subscription can still have pending cache writes.
+      if (writeRead) writeReads.push(writeRead.done)
     } else {
       applyUpdate({ type: 'event', event })
     }
@@ -181,20 +203,74 @@ export async function bootstrapAccount(
     if (event) apply(event)
   })
 
-  await readAccountEvents(
-    defaultRelays,
-    [{ authors: [pubkey], kinds: [kinds.RelayList] }, ...accountFilters],
-    handleEvent,
-    signal
-  ).done
-  if (!active()) return
+  // Only a real EOSE confirms a read. A close or timeout merely ends the wait.
+  const discoveryFilters = [{ authors: [pubkey], kinds: [kinds.RelayList] }, ...accountFilters]
+  const onMailboxChange = (event: Event) => {
+    if (!active() || event.pubkey !== pubkey || event.kind !== kinds.RelayList) return
+    const previous = writes
+    apply(event, true)
+    if (previous !== writes) void sync()
+  }
 
-  // A cold account with no relay list can still load interactions from defaults.
-  if (!interactionRead) readInteractions([...new Set(relayList.write)].slice(0, 4))
-  await Promise.all([
-    interactionRead?.done,
-    (writeRead?.done ?? Promise.resolve()).then(() => {
-      if (active()) return client.initUserIndexFromFollowings(pubkey, signal)
-    })
-  ])
+  const sync = async (retryOnce = false) => {
+    const current = ++revision
+    clearTimeout(retryTimer)
+    if (pendingRead) {
+      pendingRead.stop()
+      writeReads.push(pendingRead.done)
+      pendingRead = undefined
+    }
+    const isCurrent = () => active() && current === revision
+    const readMissing = async (urls: string[], filters: Filter[]) => {
+      const missing = urls.filter((url) => !completed.has(url))
+      if (!isCurrent() || !missing.length) return
+      pendingRead = readAccountEvents(missing, filters, handleEvent, signal, markComplete)
+      await pendingRead.done
+      if (isCurrent()) pendingRead = undefined
+    }
+
+    await readMissing(defaultRelays, discoveryFilters)
+    if (retryOnce) await readMissing(defaultRelays, discoveryFilters)
+    if (!isCurrent()) return
+
+    if (!mailboxReady && defaultRelays.some((url) => completed.has(url))) {
+      mailboxReady = true
+      applyUpdate({ type: 'relayListReady', onChange: onMailboxChange })
+    }
+    if (!interactionRead) readInteractions(writes)
+    await Promise.all(writeReads)
+    if (!isCurrent()) return
+    writeReads.length = 0
+    await readMissing(
+      writes.filter((url) => !defaultRelays.includes(url)),
+      accountFilters
+    )
+    if (!isCurrent()) return
+
+    if (!mailboxReady || !writes.length || writes.some((url) => !completed.has(url))) {
+      applyUpdate({
+        type: 'readFailed',
+        retry: () => {
+          if (!isCurrent()) return
+          applyUpdate({ type: 'reading' })
+          void sync()
+        }
+      })
+      return
+    }
+    const complete = defaultRelays.every((url) => completed.has(url))
+    applyUpdate({ type: 'accountDataReady', complete })
+    if (!complete) {
+      // Keep manual edits available while recovering the remaining discovery reads.
+      retryTimer = setTimeout(() => {
+        if (isCurrent()) void sync()
+      }, retryDelay)
+      retryDelay = Math.min(retryDelay * 2, 5 * 60_000)
+    }
+  }
+
+  await sync(true)
+  if (active()) {
+    await Promise.all([interactionRead?.done, client.initUserIndexFromFollowings(pubkey, signal)])
+  }
 }

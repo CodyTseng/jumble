@@ -1,3 +1,4 @@
+import AccountDataLoading from '@/components/AccountDataLoading'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SettingsRow } from '@/components/ui/settings'
@@ -12,17 +13,25 @@ import { toast } from 'sonner'
 
 export default function LightningAddressInput() {
   const { t } = useTranslation()
-  const { profile, profileEvent, publish, updateProfileEvent } = useNostr()
-  const [lightningAddress, setLightningAddress] = useState('')
-  const [hasChanged, setHasChanged] = useState(false)
+  const {
+    account,
+    profile,
+    profileEvent,
+    isAccountDataReady,
+    retryAccountRead,
+    publish,
+    updateProfileEvent
+  } = useNostr()
+  const [draftAddress, setDraftAddress] = useState<string>()
+  const lightningAddress = draftAddress ?? profile?.lightningAddress ?? ''
+  const hasChanged = draftAddress !== undefined
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (profile) {
-      setLightningAddress(profile.lightningAddress || '')
-    }
-  }, [profile])
+    setDraftAddress(undefined)
+  }, [account])
 
+  if (retryAccountRead) return <AccountDataLoading />
   if (!profile || !profileEvent) {
     return null
   }
@@ -49,6 +58,7 @@ export default function LightningAddressInput() {
     try {
       const newProfileEvent = await publish(profileDraftEvent)
       await updateProfileEvent(newProfileEvent)
+      setDraftAddress((value) => (value === lightningAddress ? undefined : value))
     } catch (error) {
       const errors = formatError(error)
       errors.forEach((err) => {
@@ -62,22 +72,20 @@ export default function LightningAddressInput() {
   }
 
   return (
-    <SettingsRow
-      layout="stacked"
-      title={t('Lightning Address (or LNURL)')}
-      htmlFor="ln-address"
-    >
+    <SettingsRow layout="stacked" title={t('Lightning Address (or LNURL)')} htmlFor="ln-address">
       <div className="flex w-full items-center gap-2">
         <Input
           id="ln-address"
+          disabled={!isAccountDataReady}
           placeholder="xxxxxxxx@xxx.xxx"
           value={lightningAddress}
-          onChange={(e) => {
-            setLightningAddress(e.target.value)
-            setHasChanged(true)
-          }}
+          onChange={(e) => setDraftAddress(e.target.value)}
         />
-        <Button onClick={handleSave} disabled={saving || !hasChanged} className="w-20">
+        <Button
+          onClick={handleSave}
+          disabled={!isAccountDataReady || saving || !hasChanged}
+          className="w-20"
+        >
           {saving ? <Loader className="animate-spin" /> : t('Save')}
         </Button>
       </div>

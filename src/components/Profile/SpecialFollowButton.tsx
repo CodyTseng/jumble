@@ -9,7 +9,7 @@ import { toast } from 'sonner'
 export default function SpecialFollowButton({ pubkey }: { pubkey: string }) {
   const { t } = useTranslation()
   const { pubkey: accountPubkey, checkLogin } = useNostr()
-  const { isPinned, togglePin } = usePinnedUsers()
+  const { isPinned, togglePin, canEditPins } = usePinnedUsers()
   const [updating, setUpdating] = useState(false)
   const pinned = useMemo(() => isPinned(pubkey), [isPinned, pubkey])
 
@@ -39,7 +39,7 @@ export default function SpecialFollowButton({ pubkey }: { pubkey: string }) {
       size="icon"
       className="rounded-full"
       onClick={onToggle}
-      disabled={updating}
+      disabled={updating || !canEditPins}
     >
       {updating ? (
         <Loader className="animate-spin" />

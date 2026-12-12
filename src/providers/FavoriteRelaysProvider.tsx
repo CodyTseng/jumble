@@ -1,21 +1,27 @@
 import { IS_COMMUNITY_MODE, COMMUNITY_RELAY_SETS } from '@/constants'
-import { createFavoriteRelaysDraftEvent, createRelaySetDraftEvent } from '@/lib/draft-event'
+import {
+  buildATag,
+  createFavoriteRelaysDraftEvent,
+  createRelaySetDraftEvent
+} from '@/lib/draft-event'
 import { formatError } from '@/lib/error'
-import { getReplaceableEventIdentifier } from '@/lib/event'
+import { compareEvents, getReplaceableEventIdentifier } from '@/lib/event'
 import { getRelaySetFromEvent } from '@/lib/event-metadata'
 import { randomString } from '@/lib/random'
-import { getDefaultRelayUrls } from '@/lib/relay'
+import { getDefaultRelayUrls, mergeRelayUrls } from '@/lib/relay'
 import { isWebsocketUrl, normalizeUrl } from '@/lib/url'
 import client from '@/services/client.service'
 import indexedDb from '@/services/indexed-db.service'
 import relayObservations from '@/services/relay-observation.service'
 import { TRelaySet } from '@/types'
 import { Event, kinds } from 'nostr-tools'
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useNostr } from './NostrProvider'
 
 type TFavoriteRelaysContext = {
+  isLoadingFavorites: boolean
+  isLoadingRelaySets: boolean
   favoriteRelays: string[]
   addFavoriteRelays: (relayUrls: string[]) => Promise<void>
   deleteFavoriteRelays: (relayUrls: string[]) => Promise<void>
@@ -39,99 +45,103 @@ export const useFavoriteRelays = () => {
 }
 
 export function FavoriteRelaysProvider({ children }: { children: React.ReactNode }) {
-  const { favoriteRelaysEvent, updateFavoriteRelaysEvent, pubkey, relayList, publish } = useNostr()
-  const [favoriteRelays, setFavoriteRelays] = useState<string[]>([])
-  const [relaySetEvents, setRelaySetEvents] = useState<Event[]>([])
-  const [relaySets, setRelaySets] = useState<TRelaySet[]>([])
+  const {
+    favoriteRelaysEvent,
+    updateFavoriteRelaysEvent,
+    pubkey,
+    relayList,
+    publish,
+    isAccountDataReady
+  } = useNostr()
+  const activeEvent =
+    !IS_COMMUNITY_MODE && favoriteRelaysEvent?.pubkey === pubkey ? favoriteRelaysEvent : null
+  const [favoriteOrder, setFavoriteOrder] = useState<{ event: Event; urls: string[] }>()
+  const [groups, setGroups] = useState<{ query: string; events: Event[]; ready: boolean }>()
+  const relaySetTags = useMemo(
+    () => activeEvent?.tags.filter(([name]) => name === 'a') ?? [],
+    [activeEvent]
+  )
+  const prefix = `${kinds.Relaysets}:${pubkey}:`
+  const relaySetIds = useMemo(
+    () => [
+      ...new Set(
+        relaySetTags
+          .filter(([, value]) => value?.startsWith(prefix))
+          .map(([, value]) => value.slice(prefix.length))
+          .filter(Boolean)
+      )
+    ],
+    [relaySetTags, prefix]
+  )
+  const urls = useMemo(
+    () => mergeRelayUrls(5, relayList?.write ?? [], getDefaultRelayUrls()),
+    [relayList]
+  )
+  // Editing individual favorites does not change the group query.
+  const query = useMemo(
+    () => JSON.stringify([pubkey, relaySetIds, urls]),
+    [pubkey, relaySetIds, urls]
+  )
+  const currentGroups = groups?.query === query ? groups : undefined
+  const relaySets = useMemo(
+    () =>
+      IS_COMMUNITY_MODE
+        ? COMMUNITY_RELAY_SETS
+        : (currentGroups?.events.map(getRelaySetFromEvent) ?? []),
+    [currentGroups?.events]
+  )
+  const isLoadingFavorites = !!pubkey && !isAccountDataReady
+  const isLoadingRelaySets = isLoadingFavorites || (relaySetIds.length > 0 && !currentGroups?.ready)
+
+  const favoriteRelays = useMemo(() => {
+    if (favoriteOrder && favoriteOrder.event === activeEvent) return favoriteOrder.urls
+    const relays = (activeEvent?.tags ?? [])
+      .filter(([name, url]) => name === 'relay' && url)
+      .map(([, url]) => normalizeUrl(url))
+      .filter(Boolean)
+    return [...new Set(relays)]
+  }, [activeEvent, favoriteOrder])
 
   useEffect(() => {
-    if (IS_COMMUNITY_MODE) {
-      setRelaySets(COMMUNITY_RELAY_SETS)
-      return
-    }
-    if (!favoriteRelaysEvent) {
-      setFavoriteRelays([])
-      setRelaySetEvents([])
-      return
-    }
-
+    setGroups(undefined)
+    if (!pubkey || !relaySetIds.length) return
+    let cancelled = false
     const init = async () => {
-      const relays: string[] = []
-      const relaySetIds: string[] = []
-
-      favoriteRelaysEvent.tags.forEach(([tagName, tagValue]) => {
-        if (!tagValue) return
-
-        if (tagName === 'relay') {
-          const normalizedUrl = normalizeUrl(tagValue)
-          if (normalizedUrl && !relays.includes(normalizedUrl)) {
-            relays.push(normalizedUrl)
-          }
-        } else if (tagName === 'a') {
-          const [kind, author, relaySetId] = tagValue.split(':')
-          if (kind !== kinds.Relaysets.toString()) return
-          if (!pubkey || author !== pubkey) return // TODO: support others relay sets
-          if (!relaySetId) return
-
-          if (!relaySetIds.includes(relaySetId)) {
-            relaySetIds.push(relaySetId)
-          }
-        }
+      const cached = await Promise.all(
+        relaySetIds.map((id) =>
+          indexedDb.getReplaceableEvent(pubkey, kinds.Relaysets, id).catch(() => undefined)
+        )
+      )
+      if (cancelled) return
+      const stored = cached.filter((event): event is Event => !!event)
+      setGroups({ query, events: stored, ready: false })
+      const fetched = await client.fetchEvents(urls, {
+        kinds: [kinds.Relaysets],
+        authors: [pubkey],
+        '#d': relaySetIds
       })
-
-      setFavoriteRelays(relays)
-
-      if (!pubkey || !relaySetIds.length) {
-        setRelaySets([])
-        return
+      if (cancelled) return
+      const latest = new Map<string, Event>()
+      for (const event of [...stored, ...fetched]) {
+        const id = getReplaceableEventIdentifier(event)
+        const previous = latest.get(id)
+        if (!previous || compareEvents(event, previous) > 0) latest.set(id, event)
       }
-      const storedRelaySetEvents = await Promise.all(
-        relaySetIds.map((id) => indexedDb.getReplaceableEvent(pubkey, kinds.Relaysets, id))
-      )
-      setRelaySetEvents(storedRelaySetEvents.filter(Boolean) as Event[])
-
-      const newRelaySetEvents = await client.fetchEvents(
-        (relayList?.write ?? []).concat(getDefaultRelayUrls()).slice(0, 5),
-        {
-          kinds: [kinds.Relaysets],
-          authors: [pubkey],
-          '#d': relaySetIds
-        }
-      )
-      const relaySetEventMap = new Map<string, Event>()
-      newRelaySetEvents.forEach((event) => {
-        const d = getReplaceableEventIdentifier(event)
-        if (!d) return
-
-        const old = relaySetEventMap.get(d)
-        if (!old || old.created_at < event.created_at) {
-          relaySetEventMap.set(d, event)
-        }
-      })
-      const uniqueNewRelaySetEvents = relaySetIds
-        .map((id, index) => {
-          const event = relaySetEventMap.get(id)
-          if (event) {
-            return event
-          }
-          return storedRelaySetEvents[index] || null
-        })
-        .filter(Boolean) as Event[]
-      setRelaySetEvents(uniqueNewRelaySetEvents)
-      await Promise.all(
-        uniqueNewRelaySetEvents.map((event) => {
-          return indexedDb.putReplaceableEvent(event)
-        })
-      )
+      const events = relaySetIds
+        .map((id) => latest.get(id))
+        .filter((event): event is Event => !!event)
+      setGroups({ query, events, ready: true })
+      await Promise.all(events.map((event) => indexedDb.putReplaceableEvent(event)))
     }
-    init()
-  }, [favoriteRelaysEvent])
-
-  useEffect(() => {
-    setRelaySets(
-      relaySetEvents.map((evt) => getRelaySetFromEvent(evt)).filter(Boolean) as TRelaySet[]
-    )
-  }, [relaySetEvents])
+    void init().catch((error) => {
+      if (cancelled) return
+      console.error('Failed to load relay sets:', error)
+      setGroups((current) => ({ query, events: current?.events ?? [], ready: true }))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [query])
 
   useEffect(() => {
     relayObservations.setProtectedUrls([
@@ -144,6 +154,7 @@ export function FavoriteRelaysProvider({ children }: { children: React.ReactNode
   }, [relayList, favoriteRelays, relaySets])
 
   const addFavoriteRelays = async (relayUrls: string[]) => {
+    if (!pubkey || isLoadingFavorites) return
     const normalizedUrls = relayUrls
       .map((relayUrl) => normalizeUrl(relayUrl))
       .filter((url) => !!url && !favoriteRelays.includes(url))
@@ -151,8 +162,8 @@ export function FavoriteRelaysProvider({ children }: { children: React.ReactNode
 
     const draftEvent = createFavoriteRelaysDraftEvent(
       [...favoriteRelays, ...normalizedUrls],
-      relaySetEvents,
-      favoriteRelaysEvent?.content ?? ''
+      relaySetTags,
+      activeEvent?.content ?? ''
     )
     try {
       const newFavoriteRelaysEvent = await publish(draftEvent)
@@ -166,6 +177,7 @@ export function FavoriteRelaysProvider({ children }: { children: React.ReactNode
   }
 
   const deleteFavoriteRelays = async (relayUrls: string[]) => {
+    if (!pubkey || isLoadingFavorites) return
     const normalizedUrls = relayUrls
       .map((relayUrl) => normalizeUrl(relayUrl))
       .filter((url) => !!url && favoriteRelays.includes(url))
@@ -173,8 +185,8 @@ export function FavoriteRelaysProvider({ children }: { children: React.ReactNode
 
     const draftEvent = createFavoriteRelaysDraftEvent(
       favoriteRelays.filter((url) => !normalizedUrls.includes(url)),
-      relaySetEvents,
-      favoriteRelaysEvent?.content ?? ''
+      relaySetTags,
+      activeEvent?.content ?? ''
     )
     try {
       const newFavoriteRelaysEvent = await publish(draftEvent)
@@ -188,6 +200,7 @@ export function FavoriteRelaysProvider({ children }: { children: React.ReactNode
   }
 
   const createRelaySet = async (relaySetName: string, relayUrls: string[] = []) => {
+    if (!pubkey || isLoadingRelaySets) return
     const normalizedUrls = relayUrls
       .map((url) => normalizeUrl(url))
       .filter((url) => isWebsocketUrl(url))
@@ -203,8 +216,8 @@ export function FavoriteRelaysProvider({ children }: { children: React.ReactNode
 
       const favoriteRelaysDraftEvent = createFavoriteRelaysDraftEvent(
         favoriteRelays,
-        [...relaySetEvents, newRelaySetEvent],
-        favoriteRelaysEvent?.content ?? ''
+        [...relaySetTags, buildATag(newRelaySetEvent)],
+        activeEvent?.content ?? ''
       )
       const newFavoriteRelaysEvent = await publish(favoriteRelaysDraftEvent)
       updateFavoriteRelaysEvent(newFavoriteRelaysEvent)
@@ -217,10 +230,16 @@ export function FavoriteRelaysProvider({ children }: { children: React.ReactNode
   }
 
   const addRelaySets = async (newRelaySetEvents: Event[]) => {
+    if (!pubkey || isLoadingRelaySets) return
     const favoriteRelaysDraftEvent = createFavoriteRelaysDraftEvent(
       favoriteRelays,
-      [...relaySetEvents, ...newRelaySetEvents],
-      favoriteRelaysEvent?.content ?? ''
+      [
+        ...relaySetTags,
+        ...newRelaySetEvents
+          .map((event) => buildATag(event))
+          .filter(([, value]) => !relaySetTags.some((tag) => tag[1] === value))
+      ],
+      activeEvent?.content ?? ''
     )
     try {
       const newFavoriteRelaysEvent = await publish(favoriteRelaysDraftEvent)
@@ -234,15 +253,14 @@ export function FavoriteRelaysProvider({ children }: { children: React.ReactNode
   }
 
   const deleteRelaySet = async (id: string) => {
-    const newRelaySetEvents = relaySetEvents.filter((event) => {
-      return getReplaceableEventIdentifier(event) !== id
-    })
-    if (newRelaySetEvents.length === relaySetEvents.length) return
+    if (!pubkey || isLoadingRelaySets) return
+    const remaining = relaySetTags.filter(([, value]) => value !== prefix + id)
+    if (remaining.length === relaySetTags.length) return
 
     const draftEvent = createFavoriteRelaysDraftEvent(
       favoriteRelays,
-      newRelaySetEvents,
-      favoriteRelaysEvent?.content ?? ''
+      remaining,
+      activeEvent?.content ?? ''
     )
     try {
       const newFavoriteRelaysEvent = await publish(draftEvent)
@@ -256,22 +274,23 @@ export function FavoriteRelaysProvider({ children }: { children: React.ReactNode
   }
 
   const updateRelaySet = async (newSet: TRelaySet) => {
-    const oldRelaySetEvent = relaySetEvents.find(
+    if (!pubkey || isLoadingRelaySets) return
+    const oldRelaySetEvent = currentGroups?.events.find(
       (event) => getReplaceableEventIdentifier(event) === newSet.id
     )
-    const draftEvent = createRelaySetDraftEvent(newSet, oldRelaySetEvent?.content ?? '')
+    if (!oldRelaySetEvent) return
+    const draftEvent = createRelaySetDraftEvent(newSet, oldRelaySetEvent.content)
 
     try {
       const newRelaySetEvent = await publish(draftEvent)
       await indexedDb.putReplaceableEvent(newRelaySetEvent)
 
-      setRelaySetEvents((prev) => {
-        return prev.map((event) => {
-          if (getReplaceableEventIdentifier(event) === newSet.id) {
-            return newRelaySetEvent
-          }
-          return event
-        })
+      setGroups((current) => {
+        if (!current || current.query !== query) return current
+        const events = current.events.map((event) =>
+          event === oldRelaySetEvent ? newRelaySetEvent : event
+        )
+        return { ...current, events }
       })
     } catch (error) {
       const errors = formatError(error)
@@ -282,11 +301,12 @@ export function FavoriteRelaysProvider({ children }: { children: React.ReactNode
   }
 
   const reorderFavoriteRelays = async (reorderedRelays: string[]) => {
-    setFavoriteRelays(reorderedRelays)
+    if (!pubkey || isLoadingFavorites) return
+    if (activeEvent) setFavoriteOrder({ event: activeEvent, urls: reorderedRelays })
     const draftEvent = createFavoriteRelaysDraftEvent(
       reorderedRelays,
-      relaySetEvents,
-      favoriteRelaysEvent?.content ?? ''
+      relaySetTags,
+      activeEvent?.content ?? ''
     )
     try {
       const newFavoriteRelaysEvent = await publish(draftEvent)
@@ -300,11 +320,24 @@ export function FavoriteRelaysProvider({ children }: { children: React.ReactNode
   }
 
   const reorderRelaySets = async (reorderedSets: TRelaySet[]) => {
-    setRelaySets(reorderedSets)
+    if (!pubkey || isLoadingRelaySets) return
+    // Keep references that could not be resolved, including sets owned by other authors.
+    const ordered = reorderedSets.map((set) => set.aTag)
+    const visible = new Set(ordered.map((tag) => tag[1]))
+    let index = 0
+    const reorderedTags = relaySetTags.map((tag) =>
+      visible.has(tag[1]) ? (ordered[index++] ?? tag) : tag
+    )
+    if (currentGroups) {
+      const byId = new Map(
+        currentGroups.events.map((event) => [getReplaceableEventIdentifier(event), event])
+      )
+      setGroups({ ...currentGroups, events: reorderedSets.map((set) => byId.get(set.id)!) })
+    }
     const draftEvent = createFavoriteRelaysDraftEvent(
       favoriteRelays,
-      reorderedSets.map((set) => set.aTag),
-      favoriteRelaysEvent?.content ?? ''
+      reorderedTags,
+      activeEvent?.content ?? ''
     )
     try {
       const newFavoriteRelaysEvent = await publish(draftEvent)
@@ -320,6 +353,8 @@ export function FavoriteRelaysProvider({ children }: { children: React.ReactNode
   return (
     <FavoriteRelaysContext.Provider
       value={{
+        isLoadingFavorites,
+        isLoadingRelaySets,
         favoriteRelays,
         addFavoriteRelays,
         deleteFavoriteRelays,

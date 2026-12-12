@@ -1,8 +1,9 @@
+import AccountDataLoading from '@/components/AccountDataLoading'
 import { Button } from '@/components/ui/button'
 import { normalizeUrl } from '@/lib/url'
 import { useNostr } from '@/providers/NostrProvider'
-import { TMailboxRelay, TMailboxRelayScope } from '@/types'
-import { useEffect, useState } from 'react'
+import { TMailboxRelayScope } from '@/types'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   DndContext,
@@ -28,9 +29,29 @@ import SaveButton from './SaveButton'
 
 export default function MailboxSetting() {
   const { t } = useTranslation()
-  const { pubkey, relayList, checkLogin } = useNostr()
-  const [relays, setRelays] = useState<TMailboxRelay[]>([])
-  const [hasChange, setHasChange] = useState(false)
+  const { account, pubkey, relayList, isRelayListReady, checkLogin } = useNostr()
+  const [edits, setEdits] = useState(new Map<string, TMailboxRelayScope | null>())
+  const [order, setOrder] = useState<string[]>()
+  const hasChange = edits.size > 0 || !!order
+  const clearDraft = () => {
+    setEdits(new Map())
+    setOrder(undefined)
+  }
+  useEffect(clearDraft, [account])
+
+  // Apply only explicit edits to the latest mailbox, including late discovery results.
+  const relays = useMemo(() => {
+    const scopes = new Map(relayList?.originalRelays.map(({ url, scope }) => [url, scope]))
+    edits.forEach((scope, url) => {
+      if (scope) scopes.set(url, scope)
+      else scopes.delete(url)
+    })
+    const urls = new Set([...(order ?? []), ...scopes.keys()])
+    return [...urls].flatMap((url) => {
+      const scope = scopes.get(url)
+      return scope ? [{ url, scope }] : []
+    })
+  }, [relayList, edits, order])
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -57,17 +78,10 @@ export default function MailboxSetting() {
       const newIndex = relays.findIndex((relay) => relay.url === over?.id)
 
       if (oldIndex !== -1 && newIndex !== -1) {
-        setRelays((relays) => arrayMove(relays, oldIndex, newIndex))
-        setHasChange(true)
+        setOrder(arrayMove(relays, oldIndex, newIndex).map((relay) => relay.url))
       }
     }
   }
-
-  useEffect(() => {
-    if (!relayList) return
-
-    setRelays(relayList.originalRelays)
-  }, [relayList])
 
   if (!pubkey) {
     return (
@@ -79,18 +93,16 @@ export default function MailboxSetting() {
     )
   }
 
-  if (!relayList) {
-    return <div className="text-center text-sm text-muted-foreground">{t('loading...')}</div>
+  if (!isRelayListReady || !relayList) {
+    return <AccountDataLoading />
   }
 
   const changeMailboxRelayScope = (url: string, scope: TMailboxRelayScope) => {
-    setRelays((prev) => prev.map((r) => (r.url === url ? { ...r, scope } : r)))
-    setHasChange(true)
+    setEdits((prev) => new Map(prev).set(url, scope))
   }
 
   const removeMailboxRelay = (url: string) => {
-    setRelays((prev) => prev.filter((r) => r.url !== url))
-    setHasChange(true)
+    setEdits((prev) => new Map(prev).set(url, null))
   }
 
   const saveNewMailboxRelay = (url: string) => {
@@ -102,20 +114,19 @@ export default function MailboxSetting() {
     if (relays.some((r) => r.url === normalizedUrl)) {
       return t('Relay already exists')
     }
-    setRelays([...relays, { url: normalizedUrl, scope: 'both' }])
-    setHasChange(true)
+    changeMailboxRelayScope(normalizedUrl, 'both')
     return null
   }
 
   return (
     <div className="space-y-4">
-      <div className="space-y-1 text-xs text-muted-foreground">
+      <div className="text-muted-foreground space-y-1 text-xs">
         <div>{t('read relays description')}</div>
         <div>{t('write relays description')}</div>
         <div>{t('read & write relays notice')}</div>
       </div>
       <RelayCountWarning relays={relays} />
-      <SaveButton mailboxRelays={relays} hasChange={hasChange} setHasChange={setHasChange} />
+      <SaveButton mailboxRelays={relays} hasChange={hasChange} onSaved={clearDraft} />
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}

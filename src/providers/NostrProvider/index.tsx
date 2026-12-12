@@ -9,7 +9,7 @@ import {
   createSeenNotificationsAtDraftEvent
 } from '@/lib/draft-event'
 import { compareEvents, isProtectedEvent, minePow } from '@/lib/event'
-import { getProfileFromEvent, getRelayListFromEvent } from '@/lib/event-metadata'
+import { getProfileFromEvent } from '@/lib/event-metadata'
 import { formatPubkey, pubkeyToNpub } from '@/lib/pubkey'
 import type { PublishAttempt } from '@/lib/publish-attempt'
 import { isSameAccount } from '@/lib/account'
@@ -54,6 +54,10 @@ type TEventPublishOptions = TPublishOptions & {
 
 type TNostrContext = {
   isInitialized: boolean
+  isRelayListReady: boolean
+  isAccountDataReady: boolean
+  isAccountDataComplete: boolean
+  retryAccountRead?: () => void
   pubkey: string | null
   profile: TProfile | null
   profileEvent: Event | null
@@ -142,6 +146,15 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     storage.getAccounts().map((act) => ({ pubkey: act.pubkey, signerType: act.signerType }))
   )
   const [account, setAccount] = useState<TAccountPointer | null>(null)
+  const [mailbox, setMailbox] = useState<{
+    account: TAccountPointer
+    onChange: (event: Event) => void
+  }>()
+  const [accountRead, setAccountRead] = useState<{
+    account: TAccountPointer
+    complete?: boolean
+    retry?: () => void
+  }>()
   const currentAccount = useRef(account)
   currentAccount.current = account
   const [nsec, setNsec] = useState<string | null>(null)
@@ -227,6 +240,8 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController()
+    setAccountRead(undefined)
+    setMailbox(undefined)
     setRelayList(null)
     setProfile(null)
     setProfileEvent(null)
@@ -269,6 +284,18 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
       isCurrent: () => currentAccount.current === account,
       applyUpdate: (update) => {
         switch (update.type) {
+          case 'relayListReady':
+            setMailbox({ account, onChange: update.onChange })
+            break
+          case 'reading':
+            setAccountRead(undefined)
+            break
+          case 'accountDataReady':
+            setAccountRead({ account, complete: update.complete })
+            break
+          case 'readFailed':
+            setAccountRead({ account, retry: update.retry })
+            break
           case 'relayList':
             setRelayList(update.relayList)
             break
@@ -838,13 +865,17 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     return setOpenLoginDialog(true)
   }
 
+  const retryAccountRead = accountRead?.account === account ? accountRead?.retry : undefined
+
   const updateRelayListEvent = async (relayListEvent: Event) => {
     const newRelayList = await client.updateRelayListCache(relayListEvent)
-    setRelayList(getRelayListFromEvent(newRelayList, storage.getFilterOutOnionRelays()))
+    if (currentAccount.current !== account) return
+    if (mailbox?.account === account) mailbox.onChange(newRelayList)
   }
 
   const updateProfileEvent = async (profileEvent: Event) => {
     const newProfileEvent = await indexedDb.putReplaceableEvent(profileEvent)
+    if (currentAccount.current !== account) return
     setProfileEvent(newProfileEvent)
     setProfile(getProfileFromEvent(newProfileEvent))
   }
@@ -877,7 +908,8 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
 
   const updateFavoriteRelaysEvent = async (favoriteRelaysEvent: Event) => {
     const newFavoriteRelaysEvent = await indexedDb.putReplaceableEvent(favoriteRelaysEvent)
-    if (newFavoriteRelaysEvent.id !== favoriteRelaysEvent.id) return
+    if (currentAccount.current !== account || newFavoriteRelaysEvent.id !== favoriteRelaysEvent.id)
+      return
 
     setFavoriteRelaysEvent(newFavoriteRelaysEvent)
   }
@@ -941,6 +973,10 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     <NostrContext.Provider
       value={{
         isInitialized,
+        isRelayListReady: mailbox?.account === account,
+        isAccountDataReady: accountRead?.account === account && accountRead.complete !== undefined,
+        isAccountDataComplete: accountRead?.account === account && accountRead.complete === true,
+        retryAccountRead,
         pubkey: account?.pubkey ?? null,
         profile,
         profileEvent,

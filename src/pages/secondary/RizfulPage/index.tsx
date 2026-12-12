@@ -3,9 +3,6 @@ import { copyText } from '@/lib/native-system'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import SecondaryPageLayout from '@/layouts/SecondaryPageLayout'
-import { createProfileDraftEvent } from '@/lib/draft-event'
-import { formatError } from '@/lib/error'
-import { isEmail } from '@/lib/utils'
 import { useNostr } from '@/providers/NostrProvider'
 import { useZap } from '@/providers/ZapProvider'
 import { connectNWC, WebLNProviders } from '@getalby/bitcoin-connect'
@@ -21,8 +18,8 @@ const RIZFUL_TOKEN_EXCHANGE_URL = `${RIZFUL_URL}/nostr_onboarding_auth_token/pos
 
 const RizfulPage = forwardRef(({ index }: { index?: number }, ref) => {
   const { t } = useTranslation()
-  const { pubkey, profile, profileEvent, publish, updateProfileEvent } = useNostr()
-  const { provider } = useZap()
+  const { pubkey } = useNostr()
+  const { provider, queueLightningAddress } = useZap()
   const [token, setToken] = useState('')
   const [connecting, setConnecting] = useState(false)
   const [connected, setConnected] = useState(false)
@@ -41,42 +38,6 @@ const RizfulPage = forwardRef(({ index }: { index?: number }, ref) => {
       }
     }
   }, [provider])
-
-  const updateUserProfile = async (address: string) => {
-    try {
-      // If the profile already has a lightning address, do nothing
-      if (profile?.lightningAddress) {
-        return
-      }
-
-      const profileContent = profileEvent ? JSON.parse(profileEvent.content) : {}
-      if (isEmail(address)) {
-        profileContent.lud16 = address
-      } else if (address.startsWith('lnurl')) {
-        profileContent.lud06 = address
-      } else {
-        throw new Error(t('Invalid Lightning Address'))
-      }
-
-      if (!profileContent.nip05) {
-        profileContent.nip05 = address
-      }
-
-      const profileDraftEvent = createProfileDraftEvent(
-        JSON.stringify(profileContent),
-        profileEvent?.tags
-      )
-      const newProfileEvent = await publish(profileDraftEvent)
-      await updateProfileEvent(newProfileEvent)
-    } catch (error) {
-      const errors = formatError(error)
-      errors.forEach((err) => {
-        toast.error(`${t('Failed to update profile with Lightning Address')}: ${err}`, {
-          duration: 10_000
-        })
-      })
-    }
-  }
 
   const connectRizful = async () => {
     setConnecting(true)
@@ -104,8 +65,8 @@ const RizfulPage = forwardRef(({ index }: { index?: number }, ref) => {
       if (j.nwc_uri) {
         connectNWC(j.nwc_uri)
       }
-      if (j.lightning_address) {
-        updateUserProfile(j.lightning_address)
+      if (pubkey && j.lightning_address) {
+        queueLightningAddress(j.lightning_address)
       }
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : String(e))

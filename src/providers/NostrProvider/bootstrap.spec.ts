@@ -48,7 +48,7 @@ function event(kind: number, created_at: number, tags: string[][] = [], content 
   return { kind, created_at, tags, content, pubkey, id: String(created_at), sig: '' }
 }
 
-type Reply = { after: number; event?: Event }
+type Reply = { after: number; event?: Event; closed?: boolean }
 
 function mockRelays(replies: Record<string, Reply[]>) {
   const close = vi.fn()
@@ -62,7 +62,8 @@ function mockRelays(replies: Record<string, Reply[]>) {
         subscribe(filters, handlers) {
           const timers = (replies[url] ?? []).map((reply) =>
             setTimeout(() => {
-              if (!reply.event) handlers.oneose?.(true)
+              if (reply.closed) handlers.onclose?.('closed')
+              else if (!reply.event) handlers.oneose?.(true)
               else if (matchFilters(filters, reply.event)) handlers.onevent?.(reply.event)
             }, reply.after)
           )
@@ -232,6 +233,194 @@ describe('account startup', () => {
     await done
   })
 
+  it('enables mailbox edits before account edits and does not wait for indexing', async () => {
+    const mailbox = event(kinds.RelayList, 1, [['r', write, 'write']])
+    mockRelays({
+      [fast]: [{ after: 10, event: mailbox }, { after: 20 }],
+      [slow]: [{ after: 30 }],
+      [write]: [{ after: 40, event: event(kinds.Metadata, 2) }, { after: 50 }]
+    })
+    let finish!: () => void
+    vi.mocked(client.initUserIndexFromFollowings).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    )
+    const { updates, done } = start()
+    await vi.advanceTimersByTimeAsync(20)
+    expect(updates('relayListReady')).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(updates('relayListReady')).toHaveLength(1)
+    expect(updates('accountDataReady')).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(30)
+    expect(updates('accountDataReady')).toHaveLength(1)
+    finish()
+    await done
+  })
+
+  it('waits for in-flight metadata from a replaced write relay', async () => {
+    const profile = event(kinds.Metadata, 3)
+    await indexedDb.putReplaceableEvent(event(kinds.RelayList, 1, [['r', write, 'write']]))
+    let finish!: (event: Event) => void
+    vi.mocked(indexedDb.putReplaceableEvent).mockImplementationOnce(
+      () =>
+        new Promise<Event>((resolve) => {
+          finish = resolve
+        })
+    )
+    mockRelays({
+      [write]: [{ after: 10, event: profile }],
+      [fast]: [{ after: 20, event: event(kinds.RelayList, 2, [['r', fast]]) }, { after: 30 }],
+      [slow]: [{ after: 30 }]
+    })
+    const { updates, done } = start()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(updates('accountDataReady')).toHaveLength(0)
+    finish(profile)
+    await done
+    expect(updates('event').at(-1)?.event).toEqual(profile)
+    expect(updates('accountDataReady')).toHaveLength(1)
+  })
+
+  it('retries only the failed write relay and never marks a timeout as ready', async () => {
+    const mailbox = event(kinds.RelayList, 1, [['r', write, 'write']])
+    const replies: Record<string, Reply[]> = {
+      [fast]: [
+        { after: 10, event: mailbox },
+        { after: 20, event: event(kinds.Metadata, 1) },
+        { after: 30 }
+      ],
+      [slow]: [{ after: 30 }]
+    }
+    mockRelays(replies)
+    const { updates, done } = start()
+    await vi.advanceTimersByTimeAsync(21000)
+    await done
+    expect(updates('relayListReady')).toHaveLength(1)
+    expect(updates('accountDataReady')).toHaveLength(0)
+    expect(updates('readFailed')).toHaveLength(1)
+    expect(vi.mocked(client.subscribe).mock.calls.map(([urls]) => urls)).toEqual([
+      [fast, slow],
+      [write],
+      [write],
+      [write]
+    ])
+    const latest = event(kinds.Metadata, 2)
+    replies[write] = [{ after: 10, event: latest }, { after: 20 }]
+    updates('readFailed')[0].retry()
+    await vi.advanceTimersByTimeAsync(30)
+    expect(updates('event').at(-1)?.event).toEqual(latest)
+    expect(updates('accountDataReady')).toEqual([{ type: 'accountDataReady', complete: true }])
+  })
+
+  it('allows manual edits with a confirmed write relay but skips automatic writes on partial discovery', async () => {
+    mockRelays({
+      [fast]: [{ after: 10, event: event(kinds.RelayList, 1, [['r', fast]]) }, { after: 20 }]
+    })
+    const { controller, updates, done } = start()
+    await vi.advanceTimersByTimeAsync(21000)
+    await done
+    expect(updates('accountDataReady')).toEqual([{ type: 'accountDataReady', complete: false }])
+    controller.abort()
+    vi.mocked(client.subscribe).mockClear()
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(client.subscribe).not.toHaveBeenCalled()
+  })
+
+  it('finishes partial discovery in the background without blocking manual edits', async () => {
+    const replies: Record<string, Reply[]> = {
+      [fast]: [{ after: 10, event: event(kinds.RelayList, 1, [['r', fast]]) }, { after: 20 }]
+    }
+    mockRelays(replies)
+    const { updates, done } = start()
+    await vi.advanceTimersByTimeAsync(21000)
+    await done
+    const profile = event(kinds.Metadata, 3)
+    replies[slow] = [{ after: 10, event: profile }, { after: 20 }]
+    vi.mocked(client.subscribe).mockClear()
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(updates('reading')).toHaveLength(0)
+    expect(updates('event').at(-1)?.event).toEqual(profile)
+    expect(updates('accountDataReady').map(({ complete }) => complete)).toEqual([false, true])
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(vi.mocked(client.subscribe).mock.calls.map(([urls]) => urls)).toEqual([[slow]])
+  })
+
+  it('checks a new mailbox found during recovery before enabling automatic writes', async () => {
+    const replies: Record<string, Reply[]> = {
+      [fast]: [{ after: 10, event: event(kinds.RelayList, 1, [['r', fast]]) }, { after: 20 }]
+    }
+    mockRelays(replies)
+    const { updates, done } = start()
+    await vi.advanceTimersByTimeAsync(21000)
+    await done
+    replies[slow] = [
+      {
+        after: 10,
+        event: event(kinds.RelayList, 2, [
+          ['r', slow],
+          ['r', write]
+        ])
+      },
+      { after: 20 }
+    ]
+    const profile = event(kinds.Metadata, 4)
+    replies[write] = [{ after: 100, event: profile }, { after: 200 }]
+    await vi.advanceTimersByTimeAsync(29050)
+    expect(updates('reading')).toHaveLength(1)
+    expect(updates('accountDataReady').map(({ complete }) => complete)).toEqual([false])
+    await vi.advanceTimersByTimeAsync(200)
+    expect(updates('event').at(-1)?.event).toEqual(profile)
+    expect(updates('accountDataReady').map(({ complete }) => complete)).toEqual([false, true])
+  })
+
+  it('invalidates ready data on mailbox changes and ignores superseded completions', async () => {
+    const other = 'wss://other.example/'
+    const profile = event(kinds.Metadata, 5)
+    mockRelays({
+      [fast]: [{ after: 10, event: event(kinds.RelayList, 1, [['r', fast]]) }, { after: 20 }],
+      [slow]: [{ after: 20 }],
+      [write]: [{ after: 100, event: event(kinds.Metadata, 6) }, { after: 110 }],
+      [other]: [{ after: 150, event: profile }, { after: 200 }]
+    })
+    const { updates, done } = start()
+    await vi.advanceTimersByTimeAsync(100)
+    await done
+    const { onChange } = updates('relayListReady')[0]
+    onChange(
+      event(kinds.RelayList, 2, [
+        ['r', fast],
+        ['r', slow, 'read']
+      ])
+    )
+    expect(updates('reading')).toHaveLength(0)
+    onChange(event(kinds.RelayList, 3, [['r', write]]))
+    expect(updates('reading')).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(10)
+    onChange(event(kinds.RelayList, 4, [['r', other]]))
+    expect(updates('reading')).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(165)
+    expect(updates('event').map(({ event }) => event)).toEqual([profile])
+    expect(updates('accountDataReady')).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(35)
+    expect(updates('accountDataReady')).toHaveLength(2)
+    expect(updates('readFailed')).toHaveLength(0)
+  })
+
+  it('does not unlock a closed mailbox or let an old retry run after logout', async () => {
+    mockRelays({ [fast]: [{ after: 5, closed: true }], [slow]: [{ after: 10, closed: true }] })
+    const { controller, updates, done } = start()
+    await vi.advanceTimersByTimeAsync(100)
+    await done
+    expect(updates('relayListReady')).toHaveLength(0)
+    expect(updates('accountDataReady')).toHaveLength(0)
+    controller.abort()
+    vi.mocked(client.subscribe).mockClear()
+    updates('readFailed')[0].retry()
+    expect(client.subscribe).not.toHaveBeenCalled()
+  })
+
   it('closes old subscriptions and ignores an IndexedDB reply already in flight', async () => {
     const profile = event(kinds.Metadata, 3)
     let finishWrite!: (event: Event) => void
@@ -250,6 +439,8 @@ describe('account startup', () => {
     await done
     expect(close.mock.calls).toEqual([[fast], [slow]])
     expect(updates('event')).toEqual([])
+    expect(updates('relayListReady')).toHaveLength(0)
+    expect(updates('accountDataReady')).toHaveLength(0)
     expect(client.initUserIndexFromFollowings).not.toHaveBeenCalled()
   })
 })
