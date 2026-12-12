@@ -1,3 +1,4 @@
+import { BLOSSOM_URI_TOKEN, hasBlossomScheme } from './blossom-uri'
 import {
   EMBEDDED_EVENT_REGEX,
   EMBEDDED_MENTION_REGEX,
@@ -139,8 +140,15 @@ export const EmbeddedLNInvoiceParser: TContentParser = {
   regex: LN_INVOICE_REGEX
 }
 
+// Match both in one pass so a server hint inside a Blossom reference and
+// a Blossom reference inside an HTTP URL stay part of their outer token.
+const CONTENT_LINK_TOKEN = new RegExp(
+  `${URL_REGEX.source}|${BLOSSOM_URI_TOKEN.source}`,
+  URL_REGEX.flags
+)
+
 export const EmbeddedUrlParser: TContentParser = (content: string) => {
-  const matches = content.matchAll(URL_REGEX)
+  const matches = content.matchAll(CONTENT_LINK_TOKEN)
   const result: TEmbeddedNode[] = []
   let lastIndex = 0
   for (const match of matches) {
@@ -169,9 +177,9 @@ export const EmbeddedUrlParser: TContentParser = (content: string) => {
       type = 'image'
     } else if (isMedia(url)) {
       type = 'media'
-    } else if (url.match(YOUTUBE_URL_REGEX)) {
+    } else if (!hasBlossomScheme(url) && url.match(YOUTUBE_URL_REGEX)) {
       type = 'youtube'
-    } else if (url.match(X_URL_REGEX)) {
+    } else if (!hasBlossomScheme(url) && url.match(X_URL_REGEX)) {
       type = 'x-post'
     }
 

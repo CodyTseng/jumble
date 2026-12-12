@@ -1,3 +1,4 @@
+import { hasBlossomScheme } from '@/lib/blossom-uri'
 import {
   EmbeddedHashtagParser,
   EmbeddedUrlParser,
@@ -38,9 +39,11 @@ export default function ExternalContent({
 
   const node = nodes[0]
 
-  if (node.type === 'text') {
+  if (node.type === 'text' || (node.type === 'url' && hasBlossomScheme(node.data))) {
     return (
-      <div className={cn('whitespace-pre-wrap text-wrap wrap-break-word', className)}>{content}</div>
+      <div className={cn('text-wrap wrap-break-word whitespace-pre-wrap', className)}>
+        {content}
+      </div>
     )
   }
 

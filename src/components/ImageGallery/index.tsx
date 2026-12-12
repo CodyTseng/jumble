@@ -1,8 +1,10 @@
+import { hasBlossomScheme } from '@/lib/blossom-uri'
 import { useImageSave } from '@/hooks/useImageSave'
 import { randomString } from '@/lib/random'
 import { cn } from '@/lib/utils'
 import { useContentPolicy } from '@/providers/ContentPolicyProvider'
 import { useNotePreview } from '@/providers/NotePreviewProvider'
+import { useUserPreferences } from '@/providers/UserPreferencesProvider'
 import blossomService from '@/services/blossom.service'
 import modalManager from '@/services/modal-manager.service'
 import { TImetaInfo } from '@/types'
@@ -36,11 +38,26 @@ export default function ImageGallery({
   const preview = useNotePreview()
   const enableLightbox = lightboxPreference && !preview
   const { autoLoadMedia } = useContentPolicy()
+  const { allowInsecureConnection } = useUserPreferences()
   const [index, setIndex] = useState(-1)
   const [revealed, setRevealed] = useState(false)
   const shouldLoad = mustLoad || autoLoadMedia || revealed
-  const [slides, setSlides] = useState<SlideImage[]>(
-    images.map(({ url, dim }) => ({ src: url, ...dim }))
+  const [loaded, setLoaded] = useState<{
+    images: TImetaInfo[]
+    allowInsecure: boolean
+    slides: Record<number, SlideImage>
+  }>()
+  const resolvedSlides =
+    loaded?.images === images && loaded.allowInsecure === allowInsecureConnection
+      ? loaded.slides
+      : undefined
+  const slides = useMemo(
+    () =>
+      images.map(
+        ({ url, dim }, index) =>
+          resolvedSlides?.[index] ?? { src: hasBlossomScheme(url) ? '' : url, ...dim }
+      ),
+    [images, resolvedSlides]
   )
   const saveLightboxImage = useImageSave(slides[index]?.src, index >= 0)
   useEffect(() => {
@@ -56,58 +73,59 @@ export default function ImageGallery({
   useEffect(() => {
     if (!shouldLoad) return
     let cancelled = false
-    const loadImages = async () => {
-      const slides = await Promise.all(
-        images.map(({ url, pubkey, dim }) => {
-          return new Promise<SlideImage>((resolve) => {
-            const img = new window.Image()
-            let validUrl = url
-            img.onload = () => {
-              blossomService.markAsSuccess(url, validUrl)
-              resolve({
-                src: validUrl,
-                width: dim?.width ?? img.naturalWidth,
-                height: dim?.height ?? img.naturalHeight
-              })
-            }
-            img.onerror = () => {
-              blossomService.tryNextUrl(url).then((nextUrl) => {
-                if (nextUrl) {
-                  validUrl = nextUrl
-                  resolve({ src: validUrl, ...dim })
-                } else {
-                  resolve({ src: url, ...dim })
-                }
-              })
-            }
-            if (pubkey) {
-              blossomService
-                .getValidUrl(url, pubkey)
-                .then((u) => {
-                  validUrl = u
-                  img.src = validUrl
-                })
-                .catch(() => {
-                  resolve({ src: url, ...dim })
-                })
-            } else {
-              img.src = url
-            }
-          })
-        })
-      )
-      if (!cancelled) setSlides(slides)
+    const updateSlide = (index: number, slide: SlideImage) => {
+      if (cancelled) return
+      setLoaded((previous) => ({
+        images,
+        allowInsecure: allowInsecureConnection,
+        slides: { ...previous?.slides, [index]: slide }
+      }))
     }
 
-    loadImages()
+    images.forEach(({ url, pubkey, dim }, index) => {
+      const isBlossom = hasBlossomScheme(url)
+      const source = { pubkey, allowInsecure: allowInsecureConnection }
+      const img = new window.Image()
+      let validUrl = url
+      img.onload = () => {
+        if (cancelled) return
+        blossomService.markAsSuccess(url, validUrl, source)
+        updateSlide(index, {
+          src: validUrl,
+          width: dim?.width ?? img.naturalWidth,
+          height: dim?.height ?? img.naturalHeight
+        })
+      }
+      img.onerror = () => {
+        void blossomService.tryNextUrl(url, { ...source, failedUrl: validUrl }).then((nextUrl) => {
+          if (!nextUrl || cancelled) return
+          if (isBlossom) {
+            validUrl = nextUrl
+            img.src = nextUrl
+          } else {
+            updateSlide(index, { src: nextUrl, ...dim })
+          }
+        })
+      }
+      if (pubkey || isBlossom) {
+        void blossomService.getValidUrl(url, pubkey, allowInsecureConnection).then((resolved) => {
+          if (!resolved || cancelled) return
+          validUrl = resolved
+          img.src = resolved
+        })
+      } else {
+        img.src = url
+      }
+    })
     return () => {
       cancelled = true
+      setLoaded(undefined)
     }
-  }, [images, shouldLoad])
+  }, [images, shouldLoad, allowInsecureConnection])
 
   const handlePhotoClick = (event: React.MouseEvent, current: number) => {
     event.preventDefault()
-    if (enableLightbox) setIndex(start + current)
+    if (enableLightbox && slides[start + current]?.src) setIndex(start + current)
   }
 
   const displayImages = images.slice(start, end)

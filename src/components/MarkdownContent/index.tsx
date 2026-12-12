@@ -1,9 +1,10 @@
 import { SecondaryPageLink } from '@/PageManager'
 import { X_URL_REGEX, YOUTUBE_URL_REGEX } from '@/constants'
+import { hasBlossomScheme } from '@/lib/blossom-uri'
 import { toNote, toProfile } from '@/lib/link'
 import { transformMarkdownUrl } from '@/lib/markdown'
 import { getEmojiInfosFromEmojiTags } from '@/lib/tag'
-import { isImage } from '@/lib/url'
+import { isImage, isMedia } from '@/lib/url'
 import { Event } from 'nostr-tools'
 import { Children, useMemo } from 'react'
 import Markdown from 'react-markdown'
@@ -12,6 +13,7 @@ import { EmbeddedHashtag, EmbeddedLNInvoice } from '../Embedded'
 import Emoji from '../Emoji'
 import ExternalLink from '../ExternalLink'
 import ImageWithLightbox from '../ImageWithLightbox'
+import MediaPlayer from '../MediaPlayer'
 import NostrNode from '../NoteContent/LongFormArticle/NostrNode'
 import { remarkNostr } from '../NoteContent/LongFormArticle/remarkNostr'
 import { taskListMarkdownComponents } from '../NoteContent/LongFormArticle/task-list'
@@ -27,6 +29,7 @@ interface Components extends BaseComponents {
   hashtag: InlineComponent
   emoji: InlineComponent
   invoice: InlineComponent
+  blossom: InlineComponent
 }
 
 // A nostr: URL that references a note (note1/nevent1/naddr1) renders as a
@@ -48,6 +51,23 @@ function isBareImageLink(href: string, children: React.ReactNode): boolean {
   return childNodes.every((child) => typeof child === 'string') && childNodes.join('') === href
 }
 
+function renderImage(url: string, pubkey?: string) {
+  return (
+    <ImageWithLightbox
+      upscaleSmall
+      image={{ url, pubkey }}
+      className="max-h-[80vh] object-contain sm:max-h-[50vh]"
+      classNames={{ wrapper: 'w-fit max-w-full mt-2' }}
+    />
+  )
+}
+
+function renderBlossom(url: string, pubkey?: string) {
+  if (isImage(url)) return renderImage(url, pubkey)
+  if (isMedia(url)) return <MediaPlayer src={url} pubkey={pubkey} className="mt-2" />
+  return <ExternalLink url={url} />
+}
+
 export default function MarkdownContent({ content, event }: { content: string; event?: Event }) {
   const emojiInfos = useMemo(() => getEmojiInfosFromEmojiTags(event?.tags), [event?.tags])
   const processedContent = useMemo(() => ensureNostrEmbedsAreStandalone(content), [content])
@@ -65,6 +85,7 @@ export default function MarkdownContent({ content, event }: { content: string; e
           return <Emoji classNames={{ img: 'mb-1' }} emoji={emojiInfo} clickable />
         },
         invoice: ({ value }) => <EmbeddedLNInvoice invoice={value} className="mt-2" />,
+        blossom: ({ value }) => renderBlossom(value, event?.pubkey),
         a: ({ href, children }) => {
           if (!href) return <span>{children}</span>
           if (href.startsWith('note1') || href.startsWith('nevent1') || href.startsWith('naddr1')) {
@@ -81,6 +102,13 @@ export default function MarkdownContent({ content, event }: { content: string; e
               </SecondaryPageLink>
             )
           }
+          if (hasBlossomScheme(href)) {
+            return isBareImageLink(href, children) ? (
+              renderBlossom(href, event?.pubkey)
+            ) : (
+              <ExternalLink url={href}>{children}</ExternalLink>
+            )
+          }
           if (YOUTUBE_URL_REGEX.test(href)) {
             return <YoutubeEmbeddedPlayer url={href} className="mt-2" />
           }
@@ -88,14 +116,7 @@ export default function MarkdownContent({ content, event }: { content: string; e
             return <XEmbeddedPost url={href} className="mt-2" />
           }
           if (isImage(href) && isBareImageLink(href, children)) {
-            return (
-              <ImageWithLightbox
-                upscaleSmall
-                image={{ url: href, pubkey: event?.pubkey }}
-                className="max-h-[80vh] object-contain sm:max-h-[50vh]"
-                classNames={{ wrapper: 'w-fit max-w-full mt-2' }}
-              />
-            )
+            return renderImage(href, event?.pubkey)
           }
           return <ExternalLink url={href}>{children}</ExternalLink>
         },
@@ -106,14 +127,7 @@ export default function MarkdownContent({ content, event }: { content: string; e
         h5: ({ children }) => <p className="font-bold">{children}</p>,
         h6: ({ children }) => <p className="font-bold">{children}</p>,
         p: ({ children }) => <p>{children}</p>,
-        img: ({ src }) => (
-          <ImageWithLightbox
-            upscaleSmall
-            image={{ url: src || '', pubkey: event?.pubkey }}
-            className="max-h-[80vh] object-contain sm:max-h-[50vh]"
-            classNames={{ wrapper: 'w-fit max-w-full mt-2' }}
-          />
-        ),
+        img: ({ src }) => renderImage(src || '', event?.pubkey),
         pre: ({ children }) => (
           <pre className="bg-muted overflow-x-auto rounded-md p-3 text-sm">{children}</pre>
         ),

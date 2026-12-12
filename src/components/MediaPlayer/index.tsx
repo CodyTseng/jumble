@@ -1,5 +1,7 @@
+import { hasBlossomScheme } from '@/lib/blossom-uri'
 import { cn } from '@/lib/utils'
 import { useContentPolicy } from '@/providers/ContentPolicyProvider'
+import { useUserPreferences } from '@/providers/UserPreferencesProvider'
 import blossomService from '@/services/blossom.service'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -54,6 +56,7 @@ export default function MediaPlayer({
 }) {
   const { t } = useTranslation()
   const { autoLoadMedia } = useContentPolicy()
+  const { allowInsecureConnection } = useUserPreferences()
   const [display, setDisplay] = useState(autoLoadMedia)
   const [detectedMedia, setDetectedMedia] = useState<{
     src: string
@@ -88,7 +91,9 @@ export default function MediaPlayer({
     const detect = async () => {
       let extension: string | undefined
       try {
-        extension = new URL(src).pathname.split('.').pop()?.toLowerCase()
+        extension = hasBlossomScheme(src)
+          ? blossomService.getUriMetadata(src)?.extension
+          : new URL(src).pathname.split('.').pop()?.toLowerCase()
       } catch {
         // ignore
       }
@@ -97,25 +102,21 @@ export default function MediaPlayer({
         return
       }
 
-      let probeUrl = pubkey ? await blossomService.getValidUrl(src, pubkey) : src
-      if (cancelled) return
-
-      while (!cancelled) {
+      const source = { pubkey, allowInsecure: allowInsecureConnection }
+      let probeUrl = await blossomService.getValidUrl(src, pubkey, allowInsecureConnection)
+      while (!cancelled && probeUrl) {
         const info = await probeMediaType(probeUrl)
         if (cancelled) return
         if (info) {
           setDetectedMedia({ src, pubkey, info })
-          blossomService.markAsSuccess(src, probeUrl)
+          blossomService.markAsSuccess(src, probeUrl, source)
           return
         }
-        const nextUrl = pubkey ? await blossomService.tryNextUrl(src) : null
-        if (cancelled) return
-        if (!nextUrl) {
-          setError(true)
-          return
-        }
-        probeUrl = nextUrl
+        if (!pubkey && !hasBlossomScheme(src)) break
+        probeUrl =
+          (await blossomService.tryNextUrl(src, { ...source, failedUrl: probeUrl })) ?? undefined
       }
+      if (!cancelled) setError(true)
     }
 
     detect()
@@ -123,7 +124,7 @@ export default function MediaPlayer({
     return () => {
       cancelled = true
     }
-  }, [src, pubkey, display, mustLoad])
+  }, [src, pubkey, display, mustLoad, allowInsecureConnection])
 
   if (error) {
     return <ExternalLink url={src} />

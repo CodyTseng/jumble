@@ -7,6 +7,7 @@ import {
   URL_REGEX,
   WS_URL_REGEX
 } from '@/constants'
+import { BLOSSOM_URI_TOKEN } from './blossom-uri'
 import { clsx, type ClassValue } from 'clsx'
 import { franc } from 'franc-min'
 import type { MouseEvent } from 'react'
@@ -118,6 +119,7 @@ export function detectLanguage(text?: string): string | null {
     return null
   }
   const cleanText = text
+    .replace(BLOSSOM_URI_TOKEN, '')
     .replace(URL_REGEX, '')
     .replace(WS_URL_REGEX, '')
     .replace(EMAIL_REGEX, '')
