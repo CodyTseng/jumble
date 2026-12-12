@@ -1,22 +1,17 @@
+import { bootstrapAccount } from './bootstrap'
 import { useAccountRelayList } from './useAccountRelayList'
 import dialogService from '@/services/dialog.service'
 import LoginDialog from '@/components/LoginDialog'
 import PasswordInputDialog from '@/components/PasswordInputDialog'
-import { ApplicationDataKey, ExtendedKind } from '@/constants'
+import { ExtendedKind } from '@/constants'
 import {
   createDeletionRequestDraftEvent,
   createSeenNotificationsAtDraftEvent
 } from '@/lib/draft-event'
-import {
-  getLatestEvent,
-  getReplaceableEventIdentifier,
-  isProtectedEvent,
-  minePow
-} from '@/lib/event'
+import { compareEvents, isProtectedEvent, minePow } from '@/lib/event'
 import { getProfileFromEvent, getRelayListFromEvent } from '@/lib/event-metadata'
 import { formatPubkey, pubkeyToNpub } from '@/lib/pubkey'
 import type { PublishAttempt } from '@/lib/publish-attempt'
-import { getDefaultRelayUrls } from '@/lib/relay'
 import { isSameAccount } from '@/lib/account'
 import { isAndroid } from '@/lib/platform'
 import client from '@/services/client.service'
@@ -26,7 +21,6 @@ import encryptionKeyService from '@/services/encryption-key.service'
 import indexedDb from '@/services/indexed-db.service'
 import storage from '@/services/local-storage.service'
 import { setupNewAccount } from '@/services/new-account-setup'
-import stuffStatsService from '@/services/stuff-stats.service'
 import {
   ISigner,
   TAccount,
@@ -234,252 +228,62 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    const init = async () => {
-      setRelayList(null)
-      setProfile(null)
-      setProfileEvent(null)
-      setNsec(null)
-      setFavoriteRelaysEvent(null)
-      setFollowListEvent(null)
-      setMuteListEvent(null)
-      setBookmarkListEvent(null)
-      setInstalledCommandsEvent(null)
-      setPinListEvent(null)
-      setPinnedUsersEvent(null)
-      setNotificationsSeenAt(-1)
-      if (!account) {
-        return
-      }
-      const storedNsec = storage.getAccountNsec(account.pubkey)
-      if (storedNsec) {
-        setNsec(storedNsec)
-      } else {
-        setNsec(null)
-      }
-      const storedNcryptsec = storage.getAccountNcryptsec(account.pubkey)
-      if (storedNcryptsec) {
-        setNcryptsec(storedNcryptsec)
-      } else {
-        setNcryptsec(null)
-      }
-
-      const storedNotificationsSeenAt = storage.getLastReadNotificationTime(account.pubkey)
-
-      const [
-        storedRelayListEvent,
-        storedProfileEvent,
-        storedFollowListEvent,
-        storedMuteListEvent,
-        storedBookmarkListEvent,
-        storedInstalledCommandsEvent,
-        storedFavoriteRelaysEvent,
-        storedUserEmojiListEvent,
-        storedPinListEvent,
-        storedPinnedUsersEvent
-      ] = await Promise.all([
-        indexedDb.getReplaceableEvent(account.pubkey, kinds.RelayList),
-        indexedDb.getReplaceableEvent(account.pubkey, kinds.Metadata),
-        indexedDb.getReplaceableEvent(account.pubkey, kinds.Contacts),
-        indexedDb.getReplaceableEvent(account.pubkey, kinds.Mutelist),
-        indexedDb.getReplaceableEvent(account.pubkey, kinds.BookmarkList),
-        indexedDb.getReplaceableEvent(account.pubkey, ExtendedKind.NIP_CD_INSTALLED_COMMANDS),
-        indexedDb.getReplaceableEvent(account.pubkey, ExtendedKind.FAVORITE_RELAYS),
-        indexedDb.getReplaceableEvent(account.pubkey, kinds.UserEmojiList),
-        indexedDb.getReplaceableEvent(account.pubkey, kinds.Pinlist),
-        indexedDb.getReplaceableEvent(account.pubkey, ExtendedKind.PINNED_USERS)
-      ])
-      if (controller.signal.aborted) return
-      if (storedRelayListEvent) {
-        setRelayList(getRelayListFromEvent(storedRelayListEvent, storage.getFilterOutOnionRelays()))
-      }
-      if (storedProfileEvent) {
-        setProfileEvent(storedProfileEvent)
-        setProfile(getProfileFromEvent(storedProfileEvent))
-      }
-      if (storedFollowListEvent) {
-        setFollowListEvent(storedFollowListEvent)
-      }
-      if (storedMuteListEvent) {
-        setMuteListEvent(storedMuteListEvent)
-      }
-      if (storedBookmarkListEvent) {
-        setBookmarkListEvent(storedBookmarkListEvent)
-      }
-      if (storedInstalledCommandsEvent) {
-        setInstalledCommandsEvent(storedInstalledCommandsEvent)
-      }
-      if (storedFavoriteRelaysEvent) {
-        setFavoriteRelaysEvent(storedFavoriteRelaysEvent)
-      }
-      if (storedUserEmojiListEvent) {
-        setUserEmojiListEvent(storedUserEmojiListEvent)
-      }
-      if (storedPinListEvent) {
-        setPinListEvent(storedPinListEvent)
-      }
-      if (storedPinnedUsersEvent) {
-        setPinnedUsersEvent(storedPinnedUsersEvent)
-      }
-
-      const defaultRelays = getDefaultRelayUrls()
-      const relayListEvents = await client.fetchEvents(defaultRelays, {
-        kinds: [kinds.RelayList],
-        authors: [account.pubkey]
-      })
-      const relayListEvent = getLatestEvent(relayListEvents) ?? storedRelayListEvent
-      const relayList = getRelayListFromEvent(relayListEvent, storage.getFilterOutOnionRelays())
-      if (relayListEvent) {
-        client.updateRelayListCache(relayListEvent)
-        await indexedDb.putReplaceableEvent(relayListEvent)
-      }
-      if (controller.signal.aborted) return
-      setRelayList(relayList)
-
-      const events = await client.fetchEvents(relayList.write.concat(defaultRelays).slice(0, 4), [
-        {
-          kinds: [
-            kinds.Metadata,
-            kinds.Contacts,
-            kinds.Mutelist,
-            kinds.BookmarkList,
-            ExtendedKind.NIP_CD_INSTALLED_COMMANDS,
-            ExtendedKind.FAVORITE_RELAYS,
-            ExtendedKind.BLOSSOM_SERVER_LIST,
-            kinds.UserEmojiList,
-            kinds.Pinlist,
-            ExtendedKind.PINNED_USERS
-          ],
-          authors: [account.pubkey]
-        },
-        {
-          kinds: [kinds.Application],
-          authors: [account.pubkey],
-          '#d': [ApplicationDataKey.NOTIFICATIONS_SEEN_AT]
-        }
-      ])
-      if (controller.signal.aborted) return
-      const sortedEvents = events.sort((a, b) => b.created_at - a.created_at)
-      const profileEvent = sortedEvents.find((e) => e.kind === kinds.Metadata)
-      const followListEvent = sortedEvents.find((e) => e.kind === kinds.Contacts)
-      const muteListEvent = sortedEvents.find((e) => e.kind === kinds.Mutelist)
-      const bookmarkListEvent = sortedEvents.find((e) => e.kind === kinds.BookmarkList)
-      const installedCommandsEvent = sortedEvents.find(
-        (e) => e.kind === ExtendedKind.NIP_CD_INSTALLED_COMMANDS
-      )
-      const favoriteRelaysEvent = sortedEvents.find((e) => e.kind === ExtendedKind.FAVORITE_RELAYS)
-      const blossomServerListEvent = sortedEvents.find(
-        (e) => e.kind === ExtendedKind.BLOSSOM_SERVER_LIST
-      )
-      const userEmojiListEvent = sortedEvents.find((e) => e.kind === kinds.UserEmojiList)
-      const notificationsSeenAtEvent = sortedEvents.find(
-        (e) =>
-          e.kind === kinds.Application &&
-          getReplaceableEventIdentifier(e) === ApplicationDataKey.NOTIFICATIONS_SEEN_AT
-      )
-      const pinnedNotesEvent = sortedEvents.find((e) => e.kind === kinds.Pinlist)
-      const pinnedUsersEvent = sortedEvents.find((e) => e.kind === ExtendedKind.PINNED_USERS)
-
-      if (profileEvent) {
-        const updatedProfileEvent = await indexedDb.putReplaceableEvent(profileEvent)
-        if (updatedProfileEvent.id === profileEvent.id) {
-          setProfileEvent(updatedProfileEvent)
-          setProfile(getProfileFromEvent(updatedProfileEvent))
-        }
-      } else if (!storedProfileEvent) {
-        setProfile({
-          pubkey: account.pubkey,
-          npub: pubkeyToNpub(account.pubkey) ?? '',
-          username: formatPubkey(account.pubkey)
-        })
-      }
-      if (followListEvent) {
-        const updatedFollowListEvent = await indexedDb.putReplaceableEvent(followListEvent)
-        if (updatedFollowListEvent.id === followListEvent.id) {
-          setFollowListEvent(followListEvent)
-        }
-      }
-      if (muteListEvent) {
-        const updatedMuteListEvent = await indexedDb.putReplaceableEvent(muteListEvent)
-        if (updatedMuteListEvent.id === muteListEvent.id) {
-          setMuteListEvent(muteListEvent)
-        }
-      }
-      if (bookmarkListEvent) {
-        const updateBookmarkListEvent = await indexedDb.putReplaceableEvent(bookmarkListEvent)
-        if (updateBookmarkListEvent.id === bookmarkListEvent.id) {
-          setBookmarkListEvent(bookmarkListEvent)
-        }
-      }
-      if (installedCommandsEvent) {
-        const latest = await indexedDb
-          .putReplaceableEvent(installedCommandsEvent)
-          .catch(() => installedCommandsEvent)
-        if (!controller.signal.aborted) setInstalledCommandsEvent(latest)
-      }
-      if (favoriteRelaysEvent) {
-        const updatedFavoriteRelaysEvent = await indexedDb.putReplaceableEvent(favoriteRelaysEvent)
-        if (updatedFavoriteRelaysEvent.id === favoriteRelaysEvent.id) {
-          setFavoriteRelaysEvent(updatedFavoriteRelaysEvent)
-        }
-      }
-      if (blossomServerListEvent) {
-        await client.updateBlossomServerListEventCache(blossomServerListEvent)
-      }
-      if (userEmojiListEvent) {
-        const updatedUserEmojiListEvent = await indexedDb.putReplaceableEvent(userEmojiListEvent)
-        if (updatedUserEmojiListEvent.id === userEmojiListEvent.id) {
-          setUserEmojiListEvent(updatedUserEmojiListEvent)
-        }
-      }
-      if (pinnedNotesEvent) {
-        const updatedPinnedNotesEvent = await indexedDb.putReplaceableEvent(pinnedNotesEvent)
-        if (updatedPinnedNotesEvent.id === pinnedNotesEvent.id) {
-          setPinListEvent(updatedPinnedNotesEvent)
-        }
-      }
-      if (pinnedUsersEvent) {
-        const updatedPinnedUsersEvent = await indexedDb.putReplaceableEvent(pinnedUsersEvent)
-        if (updatedPinnedUsersEvent.id === pinnedUsersEvent.id) {
-          setPinnedUsersEvent(updatedPinnedUsersEvent)
-        }
-      }
-
-      const notificationsSeenAt = Math.max(
-        notificationsSeenAtEvent?.created_at ?? 0,
-        storedNotificationsSeenAt
-      )
-      setNotificationsSeenAt(notificationsSeenAt)
-      storage.setLastReadNotificationTime(account.pubkey, notificationsSeenAt)
-
-      client.initUserIndexFromFollowings(account.pubkey, controller.signal)
-    }
-    init()
-    return () => {
-      controller.abort()
-    }
-  }, [account])
-
-  useEffect(() => {
+    setRelayList(null)
+    setProfile(null)
+    setProfileEvent(null)
+    setNsec(null)
+    setNcryptsec(null)
+    setFavoriteRelaysEvent(null)
+    setFollowListEvent(null)
+    setMuteListEvent(null)
+    setBookmarkListEvent(null)
+    setInstalledCommandsEvent(null)
+    setUserEmojiListEvent(null)
+    setPinListEvent(null)
+    setPinnedUsersEvent(null)
+    setNotificationsSeenAt(-1)
     if (!account) return
 
-    const initInteractions = async () => {
-      const pubkey = account.pubkey
-      const relayList = await client.fetchRelayList(pubkey)
-      const events = await client.fetchEvents(relayList.write.slice(0, 4), [
-        {
-          authors: [pubkey],
-          kinds: [kinds.Reaction, kinds.Repost],
-          limit: 100
-        },
-        {
-          '#P': [pubkey],
-          kinds: [kinds.Zap],
-          limit: 100
-        }
-      ])
-      stuffStatsService.updateStuffStatsByEvents(events)
+    const { pubkey } = account
+    setNsec(storage.getAccountNsec(pubkey) ?? null)
+    setNcryptsec(storage.getAccountNcryptsec(pubkey) ?? null)
+    setProfile({
+      pubkey,
+      npub: pubkeyToNpub(pubkey) ?? '',
+      username: formatPubkey(pubkey)
+    })
+    const eventSetters: Partial<Record<number, (event: Event) => void>> = {
+      [kinds.Metadata]: (event) => {
+        setProfileEvent(event)
+        setProfile(getProfileFromEvent(event))
+      },
+      [kinds.Contacts]: setFollowListEvent,
+      [kinds.Mutelist]: setMuteListEvent,
+      [kinds.BookmarkList]: setBookmarkListEvent,
+      [ExtendedKind.NIP_CD_INSTALLED_COMMANDS]: setInstalledCommandsEvent,
+      [ExtendedKind.FAVORITE_RELAYS]: setFavoriteRelaysEvent,
+      [kinds.UserEmojiList]: setUserEmojiListEvent,
+      [kinds.Pinlist]: setPinListEvent,
+      [ExtendedKind.PINNED_USERS]: setPinnedUsersEvent
     }
-    initInteractions()
+    void bootstrapAccount(pubkey, controller.signal, {
+      isCurrent: () => currentAccount.current === account,
+      applyUpdate: (update) => {
+        switch (update.type) {
+          case 'relayList':
+            setRelayList(update.relayList)
+            break
+          case 'notificationsSeenAt':
+            setNotificationsSeenAt(update.time)
+            break
+          case 'event':
+            eventSetters[update.event.kind]?.(update.event)
+            break
+        }
+      }
+    }).catch((error) => console.error('Account data initialization failed:', error))
+
+    return () => controller.abort()
   }, [account])
 
   useEffect(() => {
@@ -1054,7 +858,10 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     if (newMuteListEvent.id !== muteListEvent.id) return
 
     await indexedDb.putDecryptedContent(muteListEvent.id, JSON.stringify(privateTags))
-    setMuteListEvent(muteListEvent)
+    if (currentAccount.current !== account) return
+    setMuteListEvent((current) =>
+      current && compareEvents(current, muteListEvent) >= 0 ? current : muteListEvent
+    )
   }
 
   const updateBookmarkListEvent = async (bookmarkListEvent: Event) => {
@@ -1097,7 +904,10 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     if (privateTags) {
       await indexedDb.putDecryptedContent(pinnedUsersEvent.id, JSON.stringify(privateTags))
     }
-    setPinnedUsersEvent(newPinnedUsersEvent)
+    if (currentAccount.current !== account) return
+    setPinnedUsersEvent((current) =>
+      current && compareEvents(current, newPinnedUsersEvent) >= 0 ? current : newPinnedUsersEvent
+    )
   }
 
   const updateNotificationsSeenAt = async (skipPublish = false) => {
