@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { getEventKey } from '@/lib/event'
 import { useNostr } from '@/providers/NostrProvider'
 import { useZap } from '@/providers/ZapProvider'
 import lightning from '@/services/lightning.service'
@@ -126,7 +127,7 @@ function ZapDialogContent({
         return
       }
       if (event) {
-        stuffStatsService.addZap(pubkey, event.id, zapResult.invoice, sats, comment)
+        stuffStatsService.addZap(pubkey, getEventKey(event), zapResult.invoice, sats, comment)
       }
     } catch (error) {
       toast.error(`${t('Zap failed')}: ${(error as Error).message}`)

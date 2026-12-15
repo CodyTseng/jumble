@@ -4,6 +4,8 @@ import stuffStats from './stuff-stats.service'
 
 const mocks = vi.hoisted(() => ({
   fetchEvents: vi.fn(),
+  fetchProfile: vi.fn(async (): Promise<{ lightningAddress?: string }> => ({})),
+  validateZapReceipt: vi.fn(async () => true),
   getSeenEventRelayUrls: vi.fn((): string[] => [])
 }))
 const authorRelay = 'wss://author.example/'
@@ -11,7 +13,7 @@ const seenRelay = 'wss://seen.example/'
 vi.mock('@/services/client.service', () => ({
   default: {
     fetchEvents: mocks.fetchEvents,
-    fetchProfile: async () => ({}),
+    fetchProfile: mocks.fetchProfile,
     fetchRelayList: async () => ({ read: ['wss://author.example'] }),
     getSeenEventRelayUrls: mocks.getSeenEventRelayUrls,
     getEventHints: () => []
@@ -20,7 +22,10 @@ vi.mock('@/services/client.service', () => ({
 vi.mock('@/services/local-storage.service', () => ({
   default: { getDefaultRelayUrls: () => ['wss://author.example/'] }
 }))
-vi.mock('@/services/lightning.service', () => ({ default: {} }))
+vi.mock('@/services/lightning.service', () => ({
+  default: { validateZapReceipt: mocks.validateZapReceipt }
+}))
+vi.mock('@/lib/lightning-invoice', () => ({ getAmountFromInvoice: () => 521 }))
 vi.mock('@/lib/draft-event', () => ({}))
 
 function makeEvent(id: string, props: Partial<Event> = {}): Event {
@@ -160,5 +165,76 @@ describe('fetchStuffStats relay history', () => {
     const [, filters] = mocks.fetchEvents.mock.lastCall!
     expect(filters).toContainEqual(expect.objectContaining({ authors: [pubkey] }))
     expect(filters.every((filter: Filter) => filter.since === undefined)).toBe(true)
+  })
+})
+
+describe('zap attribution', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    mocks.fetchProfile.mockResolvedValue({ lightningAddress: 'author@example.com' })
+  })
+
+  function serveZap(zap: Event) {
+    mocks.fetchEvents.mockImplementation(async (_, filters, { onevent }) => {
+      if (matchFilters(filters, zap)) onevent(zap)
+    })
+  }
+
+  function receipt(...targetTags: string[][]) {
+    return makeEvent('9', {
+      kind: kinds.Zap,
+      tags: [['p', 'f'.repeat(64)], ['P', 'b'.repeat(64)], ['bolt11', 'invoice'], ...targetTags]
+    })
+  }
+
+  it('finds a previous version’s zap by coordinate and counts it once across reads and notifications', async () => {
+    const article = makeEvent('1', {
+      kind: kinds.LongFormArticle,
+      tags: [['d', 'the-house-style']]
+    })
+    const key = `30023:${article.pubkey}:the-house-style`
+    const oldId = '2'.repeat(64)
+    const zap = receipt(['e', oldId], ['a', key])
+    serveZap(zap)
+
+    await stuffStats.fetchStuffStats(article)
+    expect(stuffStats.getStuffStats(key)?.zaps).toMatchObject([{ amount: 521 }])
+    stuffStats.updateStuffStatsByEvents([zap])
+    await Promise.resolve()
+    expect(stuffStats.getStuffStats(key)?.zaps).toHaveLength(1)
+    expect(stuffStats.getStuffStats(oldId)?.zaps).toBeUndefined()
+  })
+
+  it('resolves an e-only receipt for the article version being fetched', async () => {
+    const article = makeEvent('3', { kind: kinds.LongFormArticle, tags: [['d', 'legacy']] })
+    const zap = receipt(['e', article.id])
+    serveZap(zap)
+
+    await stuffStats.fetchStuffStats(article)
+    expect(stuffStats.getStuffStats(`30023:${article.pubkey}:legacy`)?.zaps).toHaveLength(1)
+  })
+
+  it('does not infer a coordinate from a different version for an e-only receipt', async () => {
+    const article = makeEvent('5', { kind: kinds.LongFormArticle, tags: [['d', 'other']] })
+    const oldId = '6'.repeat(64)
+    stuffStats.updateStuffStatsByEvents([receipt(['e', oldId])], article)
+    await Promise.resolve()
+
+    expect(stuffStats.getStuffStats(oldId)?.zaps).toHaveLength(1)
+    expect(stuffStats.getStuffStats(`30023:${article.pubkey}:other`)?.zaps).toBeUndefined()
+  })
+
+  it('handles coordinate-only and ordinary note receipts while rejecting invalid ones', async () => {
+    const key = `30023:${'f'.repeat(64)}:article`
+    const noteId = '4'.repeat(64)
+    mocks.validateZapReceipt.mockResolvedValueOnce(false)
+    stuffStats.updateStuffStatsByEvents([receipt(['a', key])])
+    await Promise.resolve()
+    expect(stuffStats.getStuffStats(key)?.zaps).toBeUndefined()
+
+    stuffStats.updateStuffStatsByEvents([receipt(['a', key]), receipt(['e', noteId])])
+    await Promise.resolve()
+    expect(stuffStats.getStuffStats(key)?.zaps).toHaveLength(1)
+    expect(stuffStats.getStuffStats(noteId)?.zaps).toHaveLength(1)
   })
 })

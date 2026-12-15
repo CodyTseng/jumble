@@ -1,13 +1,15 @@
 import { Event, kinds } from 'nostr-tools'
+import { getEventKey } from './event-core'
 import { generateBech32IdFromETag } from './tag'
 import { getAmountFromInvoice } from './lightning-invoice'
 
-export function getZapInfoFromEvent(receiptEvent: Event) {
+export function getZapInfoFromEvent(receiptEvent: Event, target?: Event) {
   if (receiptEvent.kind !== kinds.Zap) return null
 
   let senderPubkey: string | undefined
   let recipientPubkey: string | undefined
   let originalEventId: string | undefined
+  let targetKey: string | undefined
   let eventId: string | undefined
   let invoice: string | undefined
   let amount: number | undefined
@@ -25,8 +27,11 @@ export function getZapInfoFromEvent(receiptEvent: Event) {
           recipientPubkey = tagValue
           break
         case 'e':
-          originalEventId = tag[1]
+          originalEventId = tagValue
           eventId = generateBech32IdFromETag(tag)
+          break
+        case 'a':
+          targetKey ??= tagValue
           break
         case 'bolt11':
           invoice = tagValue
@@ -40,6 +45,10 @@ export function getZapInfoFromEvent(receiptEvent: Event) {
       }
     })
     if (!recipientPubkey || !invoice) return null
+    // Without an a tag, only the exact version referenced by e can supply a coordinate.
+    if (!targetKey && originalEventId) {
+      targetKey = target?.id === originalEventId ? getEventKey(target) : originalEventId
+    }
     amount = invoice ? getAmountFromInvoice(invoice) : 0
     if (description) {
       try {
@@ -58,6 +67,7 @@ export function getZapInfoFromEvent(receiptEvent: Event) {
       recipientPubkey,
       eventId,
       originalEventId,
+      targetKey,
       invoice,
       amount,
       comment,

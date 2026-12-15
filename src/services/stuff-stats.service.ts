@@ -221,7 +221,7 @@ class StuffStatsService {
           urls,
           since === undefined ? filters : filters.map((f) => ({ ...f, since })),
           {
-            onevent: (evt) => this.updateStuffStatsByEvents([evt]),
+            onevent: (evt) => this.updateStuffStatsByEvents([evt], event),
             onReadComplete: (url) => completedRelays.add(url)
           }
         )
@@ -270,7 +270,7 @@ class StuffStatsService {
 
   addZap(
     pubkey: string,
-    eventId: string,
+    stuffKey: string,
     pr: string,
     amount: number,
     comment?: string,
@@ -278,21 +278,28 @@ class StuffStatsService {
     notify: boolean = true,
     zapEventId?: string
   ) {
-    const old = this.stuffStatsMap.get(eventId) || {}
+    const old = this.stuffStatsMap.get(stuffKey) || {}
     const zapPrSet = old.zapPrSet || new Set()
-    const zaps = old.zaps || []
-    if (zapPrSet.has(pr)) return
-
-    zapPrSet.add(pr)
-    zaps.push({ pr, eventId: zapEventId, pubkey, amount, comment, created_at })
-    this.stuffStatsMap.set(eventId, { ...old, zapPrSet, zaps })
-    if (notify) {
-      this.notifyStuffStats(eventId)
+    let zaps = old.zaps || []
+    if (zapPrSet.has(pr)) {
+      // A local payment can appear before its verified receipt arrives.
+      if (!zapEventId) return
+      const index = zaps.findIndex((zap) => zap.pr === pr)
+      if (index < 0 || zaps[index].eventId) return
+      zaps = zaps.slice()
+      zaps[index] = { ...zaps[index], eventId: zapEventId, created_at }
+    } else {
+      zapPrSet.add(pr)
+      zaps.push({ pr, eventId: zapEventId, pubkey, amount, comment, created_at })
     }
-    return eventId
+    this.stuffStatsMap.set(stuffKey, { ...old, zapPrSet, zaps })
+    if (notify) {
+      this.notifyStuffStats(stuffKey)
+    }
+    return stuffKey
   }
 
-  updateStuffStatsByEvents(events: Event[]) {
+  updateStuffStatsByEvents(events: Event[], target?: Event) {
     const targetKeySet = new Set<string>()
     events.forEach((evt) => {
       let targetKey: string | undefined
@@ -305,7 +312,7 @@ class StuffStatsService {
       } else if (evt.kind === kinds.Zap) {
         // Zap receipts need an async issuer check before counting; the
         // method validates the receipt and notifies subscribers itself.
-        this.addZapByEvent(evt)
+        this.addZapByEvent(evt, target)
       }
       if (targetKey) {
         targetKeySet.add(targetKey)
@@ -415,18 +422,18 @@ class StuffStatsService {
     return targetEventKey
   }
 
-  private async addZapByEvent(evt: Event) {
-    const info = getZapInfoFromEvent(evt)
+  private async addZapByEvent(evt: Event, target?: Event) {
+    const info = getZapInfoFromEvent(evt, target)
     if (!info) return
-    const { originalEventId, senderPubkey, invoice, amount, comment } = info
-    if (!originalEventId || !senderPubkey || amount <= 0) return
+    const { targetKey, senderPubkey, invoice, amount, comment } = info
+    if (!targetKey || !senderPubkey || amount <= 0) return
 
     const valid = await lightning.validateZapReceipt(evt)
     if (!valid) return
 
     this.addZap(
       senderPubkey,
-      originalEventId,
+      targetKey,
       invoice,
       amount,
       comment,

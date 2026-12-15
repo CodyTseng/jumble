@@ -1,4 +1,5 @@
 import { useStuffStatsById } from '@/hooks/useStuffStatsById'
+import { getEventKey } from '@/lib/event'
 import { formatAmount } from '@/lib/lightning'
 import { toNote, toProfile } from '@/lib/link'
 import { useScreenSize } from '@/providers/ScreenSizeProvider'
@@ -18,10 +19,10 @@ const SHOW_COUNT = 20
 export default function ZapList({ event }: { event: Event }) {
   const { t } = useTranslation()
   const { isSmallScreen } = useScreenSize()
-  const noteStats = useStuffStatsById(event.id)
+  const noteStats = useStuffStatsById(getEventKey(event))
   const filteredZaps = useMemo(() => {
     return (noteStats?.zaps ?? []).sort((a, b) => b.amount - a.amount)
-  }, [noteStats, event.id])
+  }, [noteStats])
 
   const [showCount, setShowCount] = useState(SHOW_COUNT)
   const bottomRef = useRef<HTMLDivElement | null>(null)
@@ -56,10 +57,10 @@ export default function ZapList({ event }: { event: Event }) {
             <div className="flex-1">
               <Username
                 userId={zap.pubkey}
-                className="max-w-fit truncate text-sm font-semibold text-muted-foreground hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground max-w-fit truncate text-sm font-semibold"
                 skeletonClassName="h-3"
               />
-              <div className="flex items-center gap-1 text-sm text-muted-foreground">
+              <div className="text-muted-foreground flex items-center gap-1 text-sm">
                 <Nip05 pubkey={zap.pubkey} append="·" />
                 <FormattedTimestamp
                   timestamp={zap.created_at}
@@ -75,7 +76,7 @@ export default function ZapList({ event }: { event: Event }) {
 
       <div ref={bottomRef} />
 
-      <div className="mt-2 text-center text-sm text-muted-foreground">
+      <div className="text-muted-foreground mt-2 text-center text-sm">
         {filteredZaps.length > 0 ? t('No more zaps') : t('No zaps yet')}
       </div>
     </div>

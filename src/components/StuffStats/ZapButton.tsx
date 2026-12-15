@@ -64,7 +64,7 @@ export default function ZapButton({ stuff }: { stuff: Event | string }) {
       }
       stuffStatsService.addZap(
         pubkey,
-        event.id,
+        stuffKey,
         zapResult.invoice,
         defaultZapSats,
         defaultZapComment
