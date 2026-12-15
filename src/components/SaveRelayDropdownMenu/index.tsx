@@ -29,22 +29,28 @@ export default function SaveRelayDropdownMenu({
 }) {
   const { t } = useTranslation()
   const { isSmallScreen } = useScreenSize()
-  const { favoriteRelays, relaySets } = useFavoriteRelays()
+  const { favoriteRelays, relaySets, isLoadingFavorites, isLoadingRelaySets } = useFavoriteRelays()
   const normalizedUrls = useMemo(() => urls.map((url) => normalizeUrl(url)).filter(Boolean), [urls])
   const alreadySaved = useMemo(() => {
     return (
       normalizedUrls.every((url) => favoriteRelays.includes(url)) ||
       relaySets.some((set) => normalizedUrls.every((url) => set.relayUrls.includes(url)))
     )
-  }, [relaySets, normalizedUrls])
+  }, [favoriteRelays, relaySets, normalizedUrls])
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
 
   const trigger = bigButton ? (
-    <Button variant="ghost" size="titlebar-icon" onClick={() => setIsDrawerOpen(true)}>
+    <Button
+      disabled={isLoadingFavorites}
+      variant="ghost"
+      size="titlebar-icon"
+      onClick={() => setIsDrawerOpen(true)}
+    >
       <Star className={alreadySaved ? 'fill-primary stroke-primary' : ''} />
     </Button>
   ) : (
     <button
+      disabled={isLoadingFavorites}
       className="enabled:hover:text-primary pe-0 pt-0.5 [&_svg]:size-5"
       onClick={(e) => {
         e.stopPropagation()
@@ -53,6 +59,14 @@ export default function SaveRelayDropdownMenu({
     >
       <Star className={alreadySaved ? 'fill-primary stroke-primary' : ''} />
     </button>
+  )
+
+  if (isLoadingFavorites) return trigger
+
+  const setItems = isLoadingRelaySets ? (
+    <div className="text-muted-foreground px-2 py-1 text-sm">{t('loading...')}</div>
+  ) : (
+    relaySets.map((set) => <RelaySetItem key={set.id} set={set} urls={normalizedUrls} />)
   )
 
   if (isSmallScreen) {
@@ -67,11 +81,9 @@ export default function SaveRelayDropdownMenu({
               </div>
               <div className="py-2">
                 <RelayItem urls={normalizedUrls} />
-                {relaySets.map((set) => (
-                  <RelaySetItem key={set.id} set={set} urls={normalizedUrls} />
-                ))}
+                {setItems}
                 <Separator />
-                <SaveToNewSet urls={normalizedUrls} />
+                {!isLoadingRelaySets && <SaveToNewSet urls={normalizedUrls} />}
               </div>
             </ModalContent>
           </Modal>
@@ -89,11 +101,9 @@ export default function SaveRelayDropdownMenu({
         <DropdownMenuLabel>{t('Save to')} ...</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <RelayItem urls={normalizedUrls} />
-        {relaySets.map((set) => (
-          <RelaySetItem key={set.id} set={set} urls={normalizedUrls} />
-        ))}
+        {setItems}
         <DropdownMenuSeparator />
-        <SaveToNewSet urls={normalizedUrls} />
+        {!isLoadingRelaySets && <SaveToNewSet urls={normalizedUrls} />}
       </DropdownMenuContent>
     </DropdownMenu>
   )

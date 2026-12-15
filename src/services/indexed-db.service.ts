@@ -1,5 +1,5 @@
 import { ExtendedKind } from '@/constants'
-import { isReplaceableEvent } from '@/lib/event'
+import { compareEvents, isReplaceableEvent } from '@/lib/event'
 import { isPreferredNipCdCatalog } from '@/lib/nip-cd'
 import { tagNameEquals } from '@/lib/tag'
 import { TDmConversation, TDmMessage, TGifRecord, TRelayInfo } from '@/types'
@@ -362,7 +362,7 @@ class IndexedDbService {
       const getRequest = store.get(key)
       getRequest.onsuccess = () => {
         const oldValue = getRequest.result as TValue<Event> | undefined
-        if (oldValue?.value && oldValue.value.created_at >= event.created_at) {
+        if (oldValue?.value && compareEvents(oldValue.value, event) >= 0) {
           transaction.commit()
           return resolve(oldValue.value)
         }

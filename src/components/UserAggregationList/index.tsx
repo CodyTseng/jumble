@@ -526,7 +526,7 @@ function UserAggregationItem({
   const supportsHover = useMemo(() => canHover(), [])
   const [hasNewEvents, setHasNewEvents] = useState(true)
   const [loading, setLoading] = useState(false)
-  const { isPinned, togglePin } = usePinnedUsers()
+  const { isPinned, togglePin, canEditPins } = usePinnedUsers()
   const pinned = useMemo(() => isPinned(aggregation.pubkey), [aggregation.pubkey, isPinned])
 
   useEffect(() => {
@@ -615,6 +615,7 @@ function UserAggregationItem({
         variant="ghost"
         size="icon"
         onClick={onTogglePin}
+        disabled={loading || !canEditPins}
         className={`shrink-0 ${
           pinned
             ? 'text-primary hover:text-primary/80'

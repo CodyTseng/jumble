@@ -1,3 +1,4 @@
+import AccountDataLoading from '@/components/AccountDataLoading'
 import Uploader, { type UploaderHandle } from '@/components/PostEditor/Uploader'
 import ProfileBanner from '@/components/ProfileBanner'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -24,19 +25,23 @@ const MAX_AVATAR_FILE_SIZE = MAX_AVATAR_FILE_SIZE_MB * 1024 * 1024
 const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
   const { t } = useTranslation()
   const { pop } = useSecondaryPage()
-  const { account, profile, profileEvent, publish, updateProfileEvent } = useNostr()
-  const [banner, setBanner] = useState<string>('')
-  const [avatar, setAvatar] = useState<string>('')
-  const [username, setUsername] = useState<string>('')
-  const [about, setAbout] = useState<string>('')
-  const [website, setWebsite] = useState<string>('')
-  const [nip05, setNip05] = useState<string>('')
-  const [nip05Error, setNip05Error] = useState<string>('')
-  const [lightningAddress, setLightningAddress] = useState<string>('')
-  const [lightningAddressError, setLightningAddressError] = useState<string>('')
-  const [silentPaymentAddress, setSilentPaymentAddress] = useState<string>('')
-  const [silentPaymentAddressError, setSilentPaymentAddressError] = useState<string>('')
-  const [hasChanged, setHasChanged] = useState(false)
+  const { account, profile, profileEvent, isAccountDataReady, publish, updateProfileEvent } =
+    useNostr()
+  const [changes, setChanges] = useState<
+    Partial<{
+      banner: string
+      avatar: string
+      username: string
+      about: string
+      website: string
+      nip05: string
+      lightningAddress: string
+      silentPaymentAddress: string
+    }>
+  >({})
+  const [nip05Error, setNip05Error] = useState('')
+  const [lightningAddressError, setLightningAddressError] = useState('')
+  const [silentPaymentAddressError, setSilentPaymentAddressError] = useState('')
   const [saving, setSaving] = useState(false)
   const [uploadingBanner, setUploadingBanner] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
@@ -50,28 +55,30 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
   )
 
   useEffect(() => {
-    if (profile) {
-      setBanner(profile.banner ?? '')
-      setAvatar(profile.avatar ?? '')
-      setUsername(profile.original_username ?? '')
-      setAbout(profile.about ?? '')
-      setWebsite(profile.website ?? '')
-      setNip05(profile.nip05 ?? '')
-      setLightningAddress(profile.lightningAddress || '')
-      setSilentPaymentAddress(profile.sp || '')
-    } else {
-      setBanner('')
-      setAvatar('')
-      setUsername('')
-      setAbout('')
-      setWebsite('')
-      setNip05('')
-      setLightningAddress('')
-      setSilentPaymentAddress('')
-    }
-  }, [profile])
+    setChanges({})
+  }, [account])
 
   if (!account || !profile) return null
+  if (!isAccountDataReady) {
+    return (
+      <SecondaryPageLayout ref={ref} index={index} title={profile.username}>
+        <AccountDataLoading />
+      </SecondaryPageLayout>
+    )
+  }
+
+  // Late relay results may update untouched fields without replacing user input.
+  const {
+    banner = profile.banner ?? '',
+    avatar = profile.avatar ?? '',
+    username = profile.original_username ?? '',
+    about = profile.about ?? '',
+    website = profile.website ?? '',
+    nip05 = profile.nip05 ?? '',
+    lightningAddress = profile.lightningAddress ?? '',
+    silentPaymentAddress = profile.sp ?? ''
+  } = changes
+  const hasChanged = Object.keys(changes).length > 0
 
   const save = async () => {
     if (nip05 && !isEmail(nip05)) {
@@ -117,7 +124,6 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
     }
 
     setSaving(true)
-    setHasChanged(false)
     const profileDraftEvent = createProfileDraftEvent(
       JSON.stringify(newProfileContent),
       profileEvent?.tags
@@ -129,7 +135,6 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
       pop()
     } catch (error) {
       setSaving(false)
-      setHasChanged(true)
       const errors = formatError(error)
       errors.forEach((err) => {
         toast.error(`${t('Failed to save profile')}: ${err}`, { duration: 10_000 })
@@ -138,13 +143,11 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
   }
 
   const onBannerUploadSuccess = ({ url }: { url: string }) => {
-    setBanner(url)
-    setHasChanged(true)
+    setChanges((prev) => ({ ...prev, banner: url }))
   }
 
   const onAvatarUploadSuccess = ({ url }: { url: string }) => {
-    setAvatar(url)
-    setHasChanged(true)
+    setChanges((prev) => ({ ...prev, avatar: url }))
   }
 
   const controls = (
@@ -223,10 +226,7 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
           <Input
             id="profile-username-input"
             value={username}
-            onChange={(e) => {
-              setUsername(e.target.value)
-              setHasChanged(true)
-            }}
+            onChange={(e) => setChanges({ ...changes, username: e.target.value })}
           />
         </Item>
         <Item>
@@ -237,10 +237,7 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
             rows={2}
             className="supports-not-[field-sizing:content]:resize-y field-sizing-content max-h-64 min-h-16"
             value={about}
-            onChange={(e) => {
-              setAbout(e.target.value)
-              setHasChanged(true)
-            }}
+            onChange={(e) => setChanges({ ...changes, about: e.target.value })}
           />
         </Item>
         <Item>
@@ -248,10 +245,7 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
           <Input
             id="profile-website-input"
             value={website}
-            onChange={(e) => {
-              setWebsite(e.target.value)
-              setHasChanged(true)
-            }}
+            onChange={(e) => setChanges({ ...changes, website: e.target.value })}
           />
         </Item>
         <Item>
@@ -261,8 +255,7 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
             value={nip05}
             onChange={(e) => {
               setNip05Error('')
-              setNip05(e.target.value)
-              setHasChanged(true)
+              setChanges({ ...changes, nip05: e.target.value })
             }}
             className={nip05Error ? 'border-destructive' : ''}
           />
@@ -277,8 +270,7 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
             value={lightningAddress}
             onChange={(e) => {
               setLightningAddressError('')
-              setLightningAddress(e.target.value)
-              setHasChanged(true)
+              setChanges({ ...changes, lightningAddress: e.target.value })
             }}
             className={lightningAddressError ? 'border-destructive' : ''}
           />
@@ -294,8 +286,7 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
             placeholder="sp1qq..."
             onChange={(e) => {
               setSilentPaymentAddressError('')
-              setSilentPaymentAddress(e.target.value)
-              setHasChanged(true)
+              setChanges({ ...changes, silentPaymentAddress: e.target.value })
             }}
             className={silentPaymentAddressError ? 'border-destructive' : ''}
           />
@@ -310,10 +301,7 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
               id="profile-avatar-url-input"
               value={avatar}
               placeholder="https://..."
-              onChange={(e) => {
-                setAvatar(e.target.value)
-                setHasChanged(true)
-              }}
+              onChange={(e) => setChanges({ ...changes, avatar: e.target.value })}
             />
             <ImageUploadButton
               label={avatarUploadLabel}
@@ -330,10 +318,7 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
               id="profile-banner-url-input"
               value={banner}
               placeholder="https://..."
-              onChange={(e) => {
-                setBanner(e.target.value)
-                setHasChanged(true)
-              }}
+              onChange={(e) => setChanges({ ...changes, banner: e.target.value })}
             />
             <ImageUploadButton
               label={bannerUploadLabel}

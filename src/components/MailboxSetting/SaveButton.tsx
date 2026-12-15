@@ -11,11 +11,11 @@ import { toast } from 'sonner'
 export default function SaveButton({
   mailboxRelays,
   hasChange,
-  setHasChange
+  onSaved
 }: {
   mailboxRelays: TMailboxRelay[]
   hasChange: boolean
-  setHasChange: (hasChange: boolean) => void
+  onSaved: () => void
 }) {
   const { t } = useTranslation()
   const { pubkey, publish, updateRelayListEvent } = useNostr()
@@ -30,7 +30,7 @@ export default function SaveButton({
       const relayListEvent = await publish(event)
       await updateRelayListEvent(relayListEvent)
       toast.success('Successfully saved mailbox relays')
-      setHasChange(false)
+      onSaved()
       setPushing(false)
     } catch (error) {
       const errors = formatError(error)

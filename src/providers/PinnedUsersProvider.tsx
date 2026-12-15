@@ -1,5 +1,6 @@
 import { ExtendedKind } from '@/constants'
 import { formatError } from '@/lib/error'
+import { PublishAttempt } from '@/lib/publish-attempt'
 import { getPubkeysFromPTags } from '@/lib/tag'
 import indexedDb from '@/services/indexed-db.service'
 import { Event } from 'nostr-tools'
@@ -9,6 +10,7 @@ import { z } from 'zod'
 import { useNostr } from './NostrProvider'
 
 type TPinnedUsersContext = {
+  canEditPins: boolean
   pinnedPubkeySet: Set<string>
   isPinned: (pubkey: string) => boolean
   pinUser: (pubkey: string) => Promise<void>
@@ -38,6 +40,8 @@ function createPinnedUsersListDraftEvent(tags: string[][], content = '') {
 export function PinnedUsersProvider({ children }: { children: React.ReactNode }) {
   const {
     pubkey: accountPubkey,
+    isAccountDataReady,
+    isAccountDataComplete,
     pinnedUsersEvent,
     updatePinnedUsersEvent,
     publish,
@@ -45,48 +49,71 @@ export function PinnedUsersProvider({ children }: { children: React.ReactNode })
     nip44Encrypt,
     nip44Decrypt
   } = useNostr()
-  const [privateTags, setPrivateTags] = useState<string[][]>([])
+  const [decrypted, setDecrypted] = useState<{ id: string; tags: string[][]; wasNip04: boolean }>()
+  const [finishedMigration, setFinishedMigration] = useState<string>()
+  const activeEvent = pinnedUsersEvent?.pubkey === accountPubkey ? pinnedUsersEvent : null
+  const privateTags = decrypted?.id === activeEvent?.id ? decrypted?.tags : undefined
   const pinnedPubkeySet = useMemo(() => {
-    if (!pinnedUsersEvent) return new Set<string>()
-    return new Set(getPubkeysFromPTags(pinnedUsersEvent.tags.concat(privateTags)))
-  }, [pinnedUsersEvent, privateTags])
+    if (!activeEvent) return new Set<string>()
+    return new Set(getPubkeysFromPTags(activeEvent.tags.concat(privateTags ?? [])))
+  }, [activeEvent, privateTags])
 
-  const migrateToNip44 = useCallback(
-    async (event: Event, privateTags: string[][]) => {
-      if (!accountPubkey) return
-      console.log('[PinnedUsers] Migrating from NIP-04 to NIP-44, privateTags count:', privateTags.length)
-      try {
-        const cipherText = await nip44Encrypt(accountPubkey, JSON.stringify(privateTags))
-        const draftEvent = createPinnedUsersListDraftEvent(event.tags, cipherText)
-        const newEvent = await publish(draftEvent)
-        console.log('[PinnedUsers] Migration successful, new event id:', newEvent.id)
-        await updatePinnedUsersEvent(newEvent, privateTags)
-      } catch (error) {
-        console.error('[PinnedUsers] Failed to migrate to NIP-44', error)
-      }
-    },
-    [accountPubkey, nip44Encrypt, publish, updatePinnedUsersEvent]
+  const needsMigration = !!(
+    isAccountDataComplete &&
+    activeEvent &&
+    activeEvent.id !== finishedMigration &&
+    decrypted?.wasNip04 &&
+    privateTags?.length
   )
+  const canEditPins =
+    isAccountDataReady &&
+    !needsMigration &&
+    !(activeEvent?.content.includes('?iv=') && !privateTags)
 
   useEffect(() => {
-    const updatePrivateTags = async () => {
-      if (!pinnedUsersEvent) {
-        setPrivateTags([])
-        return
-      }
+    if (!isAccountDataReady || !needsMigration || !activeEvent || !privateTags) return
 
-      const { privateTags, wasNip04 } = await getPrivateTags(pinnedUsersEvent).catch(() => ({
+    // Re-encryption publishes a new timestamp. Only migrate the final startup version.
+    const attempt = new PublishAttempt()
+    const migrate = async () => {
+      try {
+        const content = await nip44Encrypt(activeEvent.pubkey, JSON.stringify(privateTags))
+        if (attempt.signal.aborted) return
+        const draft = createPinnedUsersListDraftEvent(activeEvent.tags, content)
+        const newEvent = await publish(draft, { attempt })
+        await updatePinnedUsersEvent(newEvent, privateTags)
+      } catch (error) {
+        if (attempt.signal.aborted) return
+        console.error('[PinnedUsers] Failed to migrate to NIP-44', error)
+      } finally {
+        if (!attempt.signal.aborted) setFinishedMigration(activeEvent.id)
+      }
+    }
+    void migrate()
+    return () => {
+      attempt.cancel()
+    }
+  }, [isAccountDataReady, needsMigration, activeEvent, privateTags])
+
+  useEffect(() => {
+    if (!activeEvent) {
+      setDecrypted(undefined)
+      return
+    }
+    let cancelled = false
+    const updatePrivateTags = async () => {
+      const { privateTags, wasNip04 } = await getPrivateTags(activeEvent).catch(() => ({
         privateTags: [] as string[][],
         wasNip04: false
       }))
-      setPrivateTags(privateTags)
-
-      if (wasNip04 && privateTags.length > 0) {
-        migrateToNip44(pinnedUsersEvent, privateTags)
-      }
+      if (cancelled) return
+      setDecrypted({ id: activeEvent.id, tags: privateTags, wasNip04 })
     }
-    updatePrivateTags()
-  }, [pinnedUsersEvent])
+    void updatePrivateTags()
+    return () => {
+      cancelled = true
+    }
+  }, [activeEvent])
 
   const getPrivateTags = useCallback(
     async (event: Event): Promise<{ privateTags: string[][]; wasNip04: boolean }> => {
@@ -101,7 +128,12 @@ export function PinnedUsersProvider({ children }: { children: React.ReactNode })
           console.log('[PinnedUsers] Using cached decrypted content for event', event.id)
           plainText = storedPlainText
         } else {
-          console.log('[PinnedUsers] Decrypting content with', wasNip04 ? 'NIP-04' : 'NIP-44', 'for event', event.id)
+          console.log(
+            '[PinnedUsers] Decrypting content with',
+            wasNip04 ? 'NIP-04' : 'NIP-44',
+            'for event',
+            event.id
+          )
           plainText = wasNip04
             ? await nip04Decrypt(event.pubkey, event.content)
             : await nip44Decrypt(event.pubkey, event.content)
@@ -109,7 +141,12 @@ export function PinnedUsersProvider({ children }: { children: React.ReactNode })
         }
 
         const privateTags = z.array(z.array(z.string())).parse(JSON.parse(plainText))
-        console.log('[PinnedUsers] Decrypted privateTags count:', privateTags.length, 'wasNip04:', wasNip04)
+        console.log(
+          '[PinnedUsers] Decrypted privateTags count:',
+          privateTags.length,
+          'wasNip04:',
+          wasNip04
+        )
         return { privateTags, wasNip04 }
       } catch (error) {
         console.error('Failed to decrypt pinned users content', error)
@@ -128,11 +165,11 @@ export function PinnedUsersProvider({ children }: { children: React.ReactNode })
 
   const pinUser = useCallback(
     async (pubkey: string) => {
-      if (!accountPubkey || isPinned(pubkey)) return
+      if (!canEditPins || !accountPubkey || isPinned(pubkey)) return
 
       try {
-        const newTags = [...(pinnedUsersEvent?.tags ?? []), ['p', pubkey]]
-        const draftEvent = createPinnedUsersListDraftEvent(newTags, pinnedUsersEvent?.content ?? '')
+        const newTags = [...(activeEvent?.tags ?? []), ['p', pubkey]]
+        const draftEvent = createPinnedUsersListDraftEvent(newTags, activeEvent?.content ?? '')
         const newEvent = await publish(draftEvent)
         await updatePinnedUsersEvent(newEvent, privateTags)
       } catch (error) {
@@ -142,23 +179,31 @@ export function PinnedUsersProvider({ children }: { children: React.ReactNode })
         })
       }
     },
-    [accountPubkey, isPinned, pinnedUsersEvent, publish, updatePinnedUsersEvent, privateTags]
+    [
+      canEditPins,
+      accountPubkey,
+      isPinned,
+      activeEvent,
+      publish,
+      updatePinnedUsersEvent,
+      privateTags
+    ]
   )
 
   const unpinUser = useCallback(
     async (pubkey: string) => {
-      if (!accountPubkey || !pinnedUsersEvent || !isPinned(pubkey)) return
+      if (!canEditPins || !accountPubkey || !activeEvent || !isPinned(pubkey)) return
 
       try {
-        const newTags = pinnedUsersEvent.tags.filter(
+        const newTags = activeEvent.tags.filter(
           ([tagName, tagValue]) => tagName !== 'p' || tagValue !== pubkey
         )
-        const newPrivateTags = privateTags.filter(
+        const newPrivateTags = privateTags?.filter(
           ([tagName, tagValue]) => tagName !== 'p' || tagValue !== pubkey
         )
-        let newContent = pinnedUsersEvent.content
-        if (newPrivateTags.length !== privateTags.length) {
-          newContent = await nip44Encrypt(pinnedUsersEvent.pubkey, JSON.stringify(newPrivateTags))
+        let newContent = activeEvent.content
+        if (newPrivateTags && newPrivateTags.length !== privateTags?.length) {
+          newContent = await nip44Encrypt(activeEvent.pubkey, JSON.stringify(newPrivateTags))
         }
         const draftEvent = createPinnedUsersListDraftEvent(newTags, newContent)
         const newEvent = await publish(draftEvent)
@@ -171,9 +216,10 @@ export function PinnedUsersProvider({ children }: { children: React.ReactNode })
       }
     },
     [
+      canEditPins,
       accountPubkey,
       isPinned,
-      pinnedUsersEvent,
+      activeEvent,
       publish,
       updatePinnedUsersEvent,
       privateTags,
@@ -195,6 +241,7 @@ export function PinnedUsersProvider({ children }: { children: React.ReactNode })
   return (
     <PinnedUsersContext.Provider
       value={{
+        canEditPins,
         pinnedPubkeySet,
         isPinned,
         pinUser,
