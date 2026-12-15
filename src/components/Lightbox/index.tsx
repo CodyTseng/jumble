@@ -82,6 +82,7 @@ function ContentImage({
 export default function Lightbox({
   upscaleSmall = false,
   slides,
+  carousel,
   render,
   zoom,
   plugins = [],
@@ -117,13 +118,19 @@ export default function Lightbox({
     [slides, measurements]
   )
 
+  const hasMultipleSlides = (slides?.length ?? 0) > 1
+  const lightboxCarousel = hasMultipleSlides ? carousel : { ...carousel, finite: true }
+  const lightboxRender = hasMultipleSlides
+    ? render
+    : { ...render, buttonPrev: () => null, buttonNext: () => null }
   const lightboxPlugins = [ScrollLockPlugin, ...plugins]
 
   if (!upscaleSmall)
     return (
       <ReactLightbox
         slides={slides}
-        render={render}
+        carousel={lightboxCarousel}
+        render={lightboxRender}
         zoom={zoom}
         plugins={lightboxPlugins}
         {...props}
@@ -135,8 +142,9 @@ export default function Lightbox({
       {...props}
       plugins={lightboxPlugins}
       slides={contentSlides}
+      carousel={lightboxCarousel}
       render={{
-        ...render,
+        ...lightboxRender,
         slide: (args) =>
           args.slide.type === 'content-image' ? (
             <ContentImage {...args} slide={args.slide} onMeasure={onMeasure} />
