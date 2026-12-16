@@ -28,6 +28,7 @@ import Poll from './Poll'
 import Reaction from './Reaction'
 import RelayReview from './RelayReview'
 import Repost from './Repost'
+import Torrent from './Torrent'
 import UnknownNote from './UnknownNote'
 import VideoNote from './VideoNote'
 import Zap from './Zap'
@@ -123,6 +124,10 @@ export default function NoteContent({
 
   if (event.kind === kinds.CommunityDefinition) {
     return <CommunityDefinition className={cn('mt-2', className)} event={event} />
+  }
+
+  if (event.kind === kinds.Torrent) {
+    return <Torrent className={cn('mt-2', className)} event={event} showFull={showFull} />
   }
 
   if (event.kind === ExtendedKind.POLL) {

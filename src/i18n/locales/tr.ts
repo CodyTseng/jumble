@@ -1341,6 +1341,8 @@ export default {
     Unsave: 'Kaydı kaldır',
     'No saved commands yet': 'Henüz kaydedilmiş komut yok',
     'Could not update saved commands': 'Kaydedilen komutlar güncellenemedi',
-    'Computing proof of work may take a long time.': 'Proof of Work hesaplaması uzun sürebilir.'
+    'Computing proof of work may take a long time.': 'Proof of Work hesaplaması uzun sürebilir.',
+    'Copy magnet link': 'Magnet bağlantısını kopyala',
+    '{{count}} files': '{{count}} dosya'
   }
 }

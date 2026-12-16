@@ -1324,6 +1324,11 @@ export default {
     Unsave: 'إلغاء الحفظ',
     'No saved commands yet': 'لا توجد أوامر محفوظة بعد',
     'Could not update saved commands': 'تعذّر تحديث الأوامر المحفوظة',
-    'Computing proof of work may take a long time.': 'قد يستغرق حساب إثبات العمل وقتًا طويلًا.'
+    'Computing proof of work may take a long time.': 'قد يستغرق حساب إثبات العمل وقتًا طويلًا.',
+    'Copy magnet link': 'نسخ رابط Magnet',
+    '{{count}} files': '{{count}} ملف',
+    '{{count}} files_two': 'ملفان',
+    '{{count}} files_few': '{{count}} ملفات',
+    '{{count}} files_many': '{{count}} ملفًا'
   }
 }

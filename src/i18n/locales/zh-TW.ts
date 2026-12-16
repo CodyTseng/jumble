@@ -1327,6 +1327,8 @@ export default {
     Unsave: '從已儲存項目中移除',
     'No saved commands yet': '尚未儲存任何指令',
     'Could not update saved commands': '無法更新已儲存的指令',
-    'Computing proof of work may take a long time.': '計算工作量證明可能需要較長時間。'
+    'Computing proof of work may take a long time.': '計算工作量證明可能需要較長時間。',
+    'Copy magnet link': '複製磁力連結',
+    '{{count}} files': '{{count}} 個檔案'
   }
 }

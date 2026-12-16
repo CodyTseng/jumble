@@ -1,7 +1,7 @@
 import { SecondaryPageLink, useSecondaryPage } from '@/PageManager'
 import ExternalLink from '@/components/ExternalLink'
 import { FormattedTimestamp } from '@/components/FormattedTimestamp'
-import ImageWithLightbox from '@/components/ImageWithLightbox'
+import ImageWithLightbox, { ImageLinkContext } from '@/components/ImageWithLightbox'
 import HighlightButton from '@/components/HighlightButton'
 import MarkdownTable from '@/components/MarkdownContent/MarkdownTable'
 import PostEditor from '@/components/PostEditor'
@@ -9,6 +9,7 @@ import { useTranslatedEvent } from '@/hooks'
 import { getLongFormArticleMetadataFromEvent } from '@/lib/event-metadata'
 import { toNote, toNoteList, toProfile } from '@/lib/link'
 import { estimateReadingMinutes, transformMarkdownUrl } from '@/lib/markdown'
+import { getSafeExternalUrl } from '@/lib/url'
 import { Event, kinds } from 'nostr-tools'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -57,13 +58,14 @@ export default function LongFormArticle({
           if (!href) {
             return <span className="wrap-break-word">{children}</span>
           }
+          const label = <ImageLinkContext value>{children}</ImageLinkContext>
           if (href.startsWith('note1') || href.startsWith('nevent1') || href.startsWith('naddr1')) {
             return (
               <SecondaryPageLink
                 to={toNote(href)}
                 className="text-foreground wrap-break-word underline"
               >
-                {children}
+                {label}
               </SecondaryPageLink>
             )
           }
@@ -73,13 +75,13 @@ export default function LongFormArticle({
                 to={toProfile(href)}
                 className="text-foreground wrap-break-word underline"
               >
-                {children}
+                {label}
               </SecondaryPageLink>
             )
           }
           return (
             <ExternalLink url={href} className="wrap-break-word">
-              {children}
+              {getSafeExternalUrl(href) ? label : children}
             </ExternalLink>
           )
         },
@@ -88,7 +90,6 @@ export default function LongFormArticle({
         code: (props) => <code {...props} className="wrap-break-word whitespace-pre-wrap" />,
         img: (props) => (
           <ImageWithLightbox
-            upscaleSmall
             image={{ url: props.src || '', pubkey: event.pubkey }}
             className="my-0 max-h-[80vh] object-contain sm:max-h-[50vh]"
             classNames={{

@@ -229,6 +229,7 @@ export const ALLOWED_FILTER_KINDS = [
 export const SUPPORTED_KINDS = [
   ...ALLOWED_FILTER_KINDS,
   ...NIP_34_KINDS,
+  kinds.Torrent,
   ExtendedKind.GROUP_MESSAGE,
   ExtendedKind.RELAY_REVIEW,
   ExtendedKind.FAVORITE_RELAYS,

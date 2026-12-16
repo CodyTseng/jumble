@@ -1354,6 +1354,9 @@ export default {
     'No saved commands yet': 'Brak zapisanych poleceń',
     'Could not update saved commands': 'Nie można zaktualizować zapisanych poleceń',
     'Computing proof of work may take a long time.':
-      'Obliczenie dowodu pracy może zająć dużo czasu.'
+      'Obliczenie dowodu pracy może zająć dużo czasu.',
+    'Copy magnet link': 'Kopiuj link magnet',
+    '{{count}} files': '{{count}} plików',
+    '{{count}} files_few': '{{count}} pliki'
   }
 }

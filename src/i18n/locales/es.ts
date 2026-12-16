@@ -1348,6 +1348,8 @@ export default {
     'No saved commands yet': 'Todavía no hay comandos guardados',
     'Could not update saved commands': 'No se pudieron actualizar los comandos guardados',
     'Computing proof of work may take a long time.':
-      'Calcular la prueba de trabajo puede llevar mucho tiempo.'
+      'Calcular la prueba de trabajo puede llevar mucho tiempo.',
+    'Copy magnet link': 'Copiar enlace magnet',
+    '{{count}} files': '{{count}} archivos'
   }
 }

@@ -1337,6 +1337,8 @@ export default {
     'No saved commands yet': 'अभी कोई कमांड सहेजा नहीं गया है',
     'Could not update saved commands': 'सहेजे गए कमांड अपडेट नहीं हो सके',
     'Computing proof of work may take a long time.':
-      'कार्य प्रमाण की गणना में काफ़ी समय लग सकता है।'
+      'कार्य प्रमाण की गणना में काफ़ी समय लग सकता है।',
+    'Copy magnet link': 'मैग्नेट लिंक कॉपी करें',
+    '{{count}} files': '{{count}} फ़ाइलें'
   }
 }

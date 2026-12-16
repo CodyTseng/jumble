@@ -1,6 +1,7 @@
 import { ExtendedKind } from '@/constants'
 import { getEventAuthorPubkey, isMentioningMutedUsers } from '@/lib/event'
 import { isNip34EventKind } from '@/lib/nip34'
+import { getTorrentTitle } from '@/lib/nip35'
 import { parseNipCdDefinition } from '@/lib/nip-cd'
 import { cn } from '@/lib/utils'
 import { useContentPolicy } from '@/providers/ContentPolicyProvider'
@@ -108,6 +109,14 @@ export default function ContentPreview({
 
   if (event.kind === kinds.Highlights) {
     return <HighlightPreview event={event} className={className} />
+  }
+
+  if (event.kind === kinds.Torrent) {
+    return (
+      <div className={cn('pointer-events-none min-w-0 truncate', className)}>
+        [BitTorrent] <bdi>{getTorrentTitle(event) || event.content}</bdi>
+      </div>
+    )
   }
 
   if (event.kind === ExtendedKind.POLL) {

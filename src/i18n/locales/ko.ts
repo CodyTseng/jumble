@@ -1321,6 +1321,8 @@ export default {
     'No saved commands yet': '아직 저장된 명령이 없습니다',
     'Could not update saved commands': '저장된 명령을 업데이트하지 못했습니다',
     'Computing proof of work may take a long time.':
-      '작업 증명 계산에 시간이 오래 걸릴 수 있습니다.'
+      '작업 증명 계산에 시간이 오래 걸릴 수 있습니다.',
+    'Copy magnet link': '마그넷 링크 복사',
+    '{{count}} files': '파일 {{count}}개'
   }
 }

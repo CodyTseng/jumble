@@ -1316,6 +1316,8 @@ export default {
     Unsave: 'ยกเลิกการบันทึก',
     'No saved commands yet': 'ยังไม่มีคำสั่งที่บันทึกไว้',
     'Could not update saved commands': 'อัปเดตคำสั่งที่บันทึกไว้ไม่ได้',
-    'Computing proof of work may take a long time.': 'การคำนวณหลักฐานการทำงานอาจใช้เวลานาน'
+    'Computing proof of work may take a long time.': 'การคำนวณหลักฐานการทำงานอาจใช้เวลานาน',
+    'Copy magnet link': 'คัดลอกลิงก์ Magnet',
+    '{{count}} files': '{{count}} ไฟล์'
   }
 }

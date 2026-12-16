@@ -1352,6 +1352,8 @@ export default {
     Unsave: 'Mentés visszavonása',
     'No saved commands yet': 'Még nincsenek mentett parancsok',
     'Could not update saved commands': 'Nem sikerült frissíteni a mentett parancsokat',
-    'Computing proof of work may take a long time.': 'A Proof of Work kiszámítása sokáig tarthat.'
+    'Computing proof of work may take a long time.': 'A Proof of Work kiszámítása sokáig tarthat.',
+    'Copy magnet link': 'Magnet hivatkozás másolása',
+    '{{count}} files': '{{count}} fájl'
   }
 }

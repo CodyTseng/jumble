@@ -1337,6 +1337,8 @@ export default {
     'No saved commands yet': '保存済みのコマンドはまだありません',
     'Could not update saved commands': '保存済みのコマンドを更新できませんでした',
     'Computing proof of work may take a long time.':
-      'プルーフオブワークの計算には時間がかかることがあります。'
+      'プルーフオブワークの計算には時間がかかることがあります。',
+    'Copy magnet link': 'マグネットリンクをコピー',
+    '{{count}} files': '{{count}} ファイル'
   }
 }

@@ -1336,6 +1336,8 @@ export default {
     Unsave: 'لغو ذخیره',
     'No saved commands yet': 'هنوز فرمانی ذخیره نشده است',
     'Could not update saved commands': 'به\u200cروزرسانی فرمان\u200cهای ذخیره\u200cشده ممکن نبود',
-    'Computing proof of work may take a long time.': 'محاسبه اثبات کار ممکن است زمان زیادی ببرد.'
+    'Computing proof of work may take a long time.': 'محاسبه اثبات کار ممکن است زمان زیادی ببرد.',
+    'Copy magnet link': 'کپی لینک مگنت',
+    '{{count}} files': '{{count}} فایل'
   }
 }

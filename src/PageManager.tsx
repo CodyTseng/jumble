@@ -474,7 +474,7 @@ export function SecondaryPageLink({
 
   if (isElectron() || isNative()) {
     return (
-      <span className={linkClassName} onClick={navigate}>
+      <span role="button" className={linkClassName} onClick={navigate}>
         {children}
       </span>
     )

@@ -3,15 +3,15 @@ import { X_URL_REGEX, YOUTUBE_URL_REGEX } from '@/constants'
 import { toNote, toProfile } from '@/lib/link'
 import { transformMarkdownUrl } from '@/lib/markdown'
 import { getEmojiInfosFromEmojiTags } from '@/lib/tag'
-import { isImage } from '@/lib/url'
+import { getSafeExternalUrl, isImage } from '@/lib/url'
 import { Event } from 'nostr-tools'
 import { Children, useMemo } from 'react'
-import Markdown from 'react-markdown'
+import Markdown, { type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { EmbeddedHashtag, EmbeddedLNInvoice } from '../Embedded'
 import Emoji from '../Emoji'
 import ExternalLink from '../ExternalLink'
-import ImageWithLightbox from '../ImageWithLightbox'
+import ImageWithLightbox, { ImageLinkContext } from '../ImageWithLightbox'
 import NostrNode from '../NoteContent/LongFormArticle/NostrNode'
 import { remarkNostr } from '../NoteContent/LongFormArticle/remarkNostr'
 import { taskListMarkdownComponents } from '../NoteContent/LongFormArticle/task-list'
@@ -48,6 +48,13 @@ function isBareImageLink(href: string, children: React.ReactNode): boolean {
   return childNodes.every((child) => typeof child === 'string') && childNodes.join('') === href
 }
 
+// ImageWithLightbox renders a block, even for images nested in a Markdown link.
+function containsImage(node: ExtraProps['node']): boolean {
+  return !!node?.children.some(
+    (child) => child.type === 'element' && (child.tagName === 'img' || containsImage(child))
+  )
+}
+
 export default function MarkdownContent({ content, event }: { content: string; event?: Event }) {
   const emojiInfos = useMemo(() => getEmojiInfosFromEmojiTags(event?.tags), [event?.tags])
   const processedContent = useMemo(() => ensureNostrEmbedsAreStandalone(content), [content])
@@ -67,17 +74,18 @@ export default function MarkdownContent({ content, event }: { content: string; e
         invoice: ({ value }) => <EmbeddedLNInvoice invoice={value} className="mt-2" />,
         a: ({ href, children }) => {
           if (!href) return <span>{children}</span>
+          const label = <ImageLinkContext value>{children}</ImageLinkContext>
           if (href.startsWith('note1') || href.startsWith('nevent1') || href.startsWith('naddr1')) {
             return (
               <SecondaryPageLink to={toNote(href)} className="text-primary hover:underline">
-                {children}
+                {label}
               </SecondaryPageLink>
             )
           }
           if (href.startsWith('npub1') || href.startsWith('nprofile1')) {
             return (
               <SecondaryPageLink to={toProfile(href)} className="text-primary hover:underline">
-                {children}
+                {label}
               </SecondaryPageLink>
             )
           }
@@ -90,14 +98,15 @@ export default function MarkdownContent({ content, event }: { content: string; e
           if (isImage(href) && isBareImageLink(href, children)) {
             return (
               <ImageWithLightbox
-                upscaleSmall
                 image={{ url: href, pubkey: event?.pubkey }}
                 className="max-h-[80vh] object-contain sm:max-h-[50vh]"
                 classNames={{ wrapper: 'w-fit max-w-full mt-2' }}
               />
             )
           }
-          return <ExternalLink url={href}>{children}</ExternalLink>
+          return (
+            <ExternalLink url={href}>{getSafeExternalUrl(href) ? label : children}</ExternalLink>
+          )
         },
         h1: ({ children }) => <p className="font-bold">{children}</p>,
         h2: ({ children }) => <p className="font-bold">{children}</p>,
@@ -105,10 +114,10 @@ export default function MarkdownContent({ content, event }: { content: string; e
         h4: ({ children }) => <p className="font-bold">{children}</p>,
         h5: ({ children }) => <p className="font-bold">{children}</p>,
         h6: ({ children }) => <p className="font-bold">{children}</p>,
-        p: ({ children }) => <p>{children}</p>,
+        p: ({ node, children }) =>
+          containsImage(node) ? <div>{children}</div> : <p>{children}</p>,
         img: ({ src }) => (
           <ImageWithLightbox
-            upscaleSmall
             image={{ url: src || '', pubkey: event?.pubkey }}
             className="max-h-[80vh] object-contain sm:max-h-[50vh]"
             classNames={{ wrapper: 'w-fit max-w-full mt-2' }}

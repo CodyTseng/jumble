@@ -1345,6 +1345,10 @@ export default {
     'No saved commands yet': 'Пока нет сохранённых команд',
     'Could not update saved commands': 'Не удалось обновить сохранённые команды',
     'Computing proof of work may take a long time.':
-      'Вычисление доказательства работы может занять много времени.'
+      'Вычисление доказательства работы может занять много времени.',
+    'Copy magnet link': 'Копировать magnet-ссылку',
+    '{{count}} files': '{{count}} файлов',
+    '{{count}} files_one': '{{count}} файл',
+    '{{count}} files_few': '{{count}} файла'
   }
 }

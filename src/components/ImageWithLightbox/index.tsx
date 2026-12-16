@@ -4,13 +4,15 @@ import { cn } from '@/lib/utils'
 import { useContentPolicy } from '@/providers/ContentPolicyProvider'
 import modalManager from '@/services/modal-manager.service'
 import { TImetaInfo } from '@/types'
-import { useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import Download from 'yet-another-react-lightbox/plugins/download'
 import Zoom from 'yet-another-react-lightbox/plugins/zoom'
 import Image from '../Image'
 import Lightbox from '../Lightbox'
+
+export const ImageLinkContext = createContext(false)
 
 export default function ImageWithLightbox({
   image,
@@ -33,6 +35,7 @@ export default function ImageWithLightbox({
   const id = useMemo(() => `image-with-lightbox-${randomString()}`, [])
   const { t } = useTranslation()
   const { autoLoadMedia } = useContentPolicy()
+  const linked = useContext(ImageLinkContext)
   const [display, setDisplay] = useState(ignoreAutoLoadPolicy ? true : autoLoadMedia)
   const [index, setIndex] = useState(-1)
   const [lightboxUrl, setLightboxUrl] = useState(image.url)
@@ -71,18 +74,18 @@ export default function ImageWithLightbox({
   }
 
   return (
-    <div>
+    <div className={linked ? 'inline-block max-w-full align-middle' : undefined}>
       <Image
         key={0}
         className={className}
         classNames={{
-          wrapper: cn('border cursor-zoom-in', classNames.wrapper),
+          wrapper: cn('border', !linked && 'cursor-zoom-in', classNames.wrapper),
           errorPlaceholder: 'aspect-square h-[30vh]',
           skeleton: classNames.skeleton
         }}
         image={image}
         upscaleSmall={upscaleSmall}
-        onClick={(e) => handlePhotoClick(e)}
+        onClick={linked ? undefined : handlePhotoClick}
         onImageLoad={setLightboxUrl}
         errorPlaceholder={errorPlaceholder}
       />

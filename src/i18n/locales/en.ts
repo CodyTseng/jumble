@@ -1364,6 +1364,9 @@ export default {
     Unsave: 'Unsave',
     'No saved commands yet': 'No saved commands yet',
     'Could not update saved commands': 'Could not update saved commands',
-    'Computing proof of work may take a long time.': 'Computing proof of work may take a long time.'
+    'Computing proof of work may take a long time.':
+      'Computing proof of work may take a long time.',
+    'Copy magnet link': 'Copy magnet link',
+    '{{count}} files': '{{count}} files'
   }
 }

@@ -28,7 +28,8 @@ export const KIND_FILTER_OPTIONS = [
       ExtendedKind.ADDRESSABLE_SHORT_VIDEO
     ],
     label: 'Video Posts'
-  }
+  },
+  { kindGroup: [kinds.Torrent], label: 'BitTorrent' }
 ]
 const ALL_KINDS = KIND_FILTER_OPTIONS.flatMap(({ kindGroup }) => kindGroup)
 
@@ -195,7 +196,11 @@ export default function KindFilter({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent className="w-96" collisionPadding={16} sideOffset={0}>
+      <PopoverContent
+        className="max-h-[var(--radix-popover-content-available-height)] w-96 overflow-y-auto"
+        collisionPadding={16}
+        sideOffset={0}
+      >
         {content}
       </PopoverContent>
     </Popover>
