@@ -67,11 +67,13 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
     )
   }
 
+  const originalUsername = profile.original_username ?? ''
+
   // Late relay results may update untouched fields without replacing user input.
   const {
     banner = profile.banner ?? '',
     avatar = profile.avatar ?? '',
-    username = profile.original_username ?? '',
+    username = originalUsername,
     about = profile.about ?? '',
     website = profile.website ?? '',
     nip05 = profile.nip05 ?? '',
@@ -89,14 +91,18 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
     const oldProfileContent = profileEvent ? JSON.parse(profileEvent.content) : {}
     const newProfileContent = {
       ...oldProfileContent,
-      display_name: username,
-      displayName: username,
-      name: username,
       about,
       website,
       nip05,
       banner,
       picture: avatar
+    }
+
+    // Other clients may store a separate handle, or have no name fields at all.
+    if (username !== originalUsername) {
+      newProfileContent.display_name = username
+      newProfileContent.displayName = username
+      newProfileContent.name = username
     }
 
     if (lightningAddress) {
@@ -226,7 +232,12 @@ const ProfileEditorPage = forwardRef(({ index }: { index?: number }, ref) => {
           <Input
             id="profile-username-input"
             value={username}
-            onChange={(e) => setChanges({ ...changes, username: e.target.value })}
+            onChange={(e) => {
+              const next = { ...changes }
+              if (e.target.value === originalUsername) delete next.username
+              else next.username = e.target.value
+              setChanges(next)
+            }}
           />
         </Item>
         <Item>
