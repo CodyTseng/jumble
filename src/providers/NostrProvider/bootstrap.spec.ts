@@ -311,7 +311,9 @@ describe('account startup', () => {
     updates('readFailed')[0].retry()
     await vi.advanceTimersByTimeAsync(30)
     expect(updates('event').at(-1)?.event).toEqual(latest)
-    expect(updates('accountDataReady')).toEqual([{ type: 'accountDataReady', complete: true }])
+    expect(updates('accountDataReady')).toMatchObject([
+      { type: 'accountDataReady', complete: true }
+    ])
   })
 
   it('allows manual edits with a confirmed write relay but skips automatic writes on partial discovery', async () => {
@@ -321,11 +323,47 @@ describe('account startup', () => {
     const { controller, updates, done } = start()
     await vi.advanceTimersByTimeAsync(21000)
     await done
-    expect(updates('accountDataReady')).toEqual([{ type: 'accountDataReady', complete: false }])
+    expect(updates('accountDataReady')).toMatchObject([
+      { type: 'accountDataReady', complete: false }
+    ])
     controller.abort()
     vi.mocked(client.subscribe).mockClear()
     await vi.advanceTimersByTimeAsync(60000)
     expect(client.subscribe).not.toHaveBeenCalled()
+  })
+
+  it('requires explicit writes even when caching the relay list fails', async () => {
+    const mailbox = event(kinds.RelayList, 1, [
+      ['r', fast],
+      ['r', slow]
+    ])
+    vi.mocked(client.updateRelayListCache).mockRejectedValueOnce(new Error('Storage full'))
+    mockRelays({ [fast]: [{ after: 10, event: mailbox }, { after: 20 }] })
+    const { updates, done } = start()
+    await vi.advanceTimersByTimeAsync(21000)
+    expect(updates('accountDataReady')).toHaveLength(0)
+    expect(updates('readFailed')).toHaveLength(1)
+    await done
+  })
+
+  it('invalidates pending edits when a profile lookup finds a new write relay', async () => {
+    const replies: Record<string, Reply[]> = { [fast]: [{ after: 10 }] }
+    mockRelays(replies)
+    const { controller, updates, done } = start()
+    await vi.advanceTimersByTimeAsync(21000)
+    const initial = updates('accountDataReady')[0]
+    replies[write] = [{ after: 10, event: event(kinds.Metadata, 2) }, { after: 20 }]
+    client.onRelayList?.(event(kinds.RelayList, 1, [['r', write]]))
+    expect(updates('reading')).toHaveLength(1)
+    expect(initial.isCurrent()).toBe(false)
+    await vi.advanceTimersByTimeAsync(10000)
+    await done
+    expect(updates('event').at(-1)?.event.kind).toBe(kinds.Metadata)
+    expect(updates('accountDataReady')).toHaveLength(2)
+    expect(updates('accountDataReady')[1].isCurrent()).toBe(true)
+    expect(initial.isCurrent()).toBe(false)
+    controller.abort()
+    expect(client.onRelayList).toBeUndefined()
   })
 
   it('keeps explicitly selected defaults locked until every write relay confirms', async () => {
@@ -350,7 +388,9 @@ describe('account startup', () => {
       mockRelays(replies)
       const { updates, done } = start()
       await vi.advanceTimersByTimeAsync(21000)
-      expect(updates('accountDataReady')).toEqual([{ type: 'accountDataReady', complete: false }])
+      expect(updates('accountDataReady')).toMatchObject([
+        { type: 'accountDataReady', complete: false }
+      ])
       const mailbox = event(kinds.RelayList, 1, [
         ['r', fast],
         ['r', slow]
@@ -383,7 +423,9 @@ describe('account startup', () => {
       await vi.advanceTimersByTimeAsync(21000)
       expect(updates('event').at(-1)?.event).toEqual(metadata)
       expect(updates('readFailed')).toHaveLength(0)
-      expect(updates('accountDataReady')).toEqual([{ type: 'accountDataReady', complete: false }])
+      expect(updates('accountDataReady')).toMatchObject([
+        { type: 'accountDataReady', complete: false }
+      ])
       const profile = event(kinds.Metadata, 3)
       replies[slow] = [{ after: 10, event: profile }, { after: 20 }]
       vi.mocked(client.subscribe).mockClear()

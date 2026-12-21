@@ -1,8 +1,8 @@
-import type { Event } from 'nostr-tools'
+import { kinds, type Event } from 'nostr-tools'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./indexed-db.service', () => ({
-  default: { iterateProfileEvents: vi.fn() }
+  default: { iterateProfileEvents: vi.fn(), putReplaceableEvent: vi.fn() }
 }))
 vi.mock('./local-storage.service', () => ({
   default: {
@@ -38,6 +38,24 @@ beforeEach(() => {
   client.pubkey = me
   client.setOwnRelayUrls([])
   client.setCurrentRelays([])
+})
+
+it('reports relay lists from profile refreshes and publication lookups before returning targets', async () => {
+  const event = { ...relayEvent(me, [publicRelay]), kind: kinds.RelayList }
+  const onRelayList = vi.fn()
+  client.onRelayList = onRelayList
+  try {
+    vi.spyOn(client, 'query').mockResolvedValue([event])
+    await client.forceUpdateRelayListEvent(me)
+    expect(onRelayList).toHaveBeenCalledWith(event)
+    onRelayList.mockClear()
+    vi.spyOn(relayListSource, 'fetchReplaceableEventsFromBigRelays').mockResolvedValue([event])
+    const targets = await client.determineTargetRelays({ ...event, kind: kinds.Metadata })
+    expect(targets).toEqual([publicRelay])
+    expect(onRelayList).toHaveBeenCalledWith(event)
+  } finally {
+    client.onRelayList = undefined
+  }
 })
 
 describe('relays advertised by other users', () => {
