@@ -135,7 +135,10 @@ export async function bootstrapAccount(
       // check every newly configured write relay, even beyond the first four.
       const next = mailboxReady ? [...new Set(relayList.write)] : initialWrites(relayList)
       readInteractions(next)
-      if (next.length === writes.length && next.every((url) => writes.includes(url))) return
+      // The first relay list makes its write relays required, even if they match the defaults.
+      if (previous && next.length === writes.length && next.every((url) => writes.includes(url))) {
+        return
+      }
       if (mailboxReady) {
         applyUpdate({ type: 'reading' })
         for (const url of next) {
@@ -247,7 +250,10 @@ export async function bootstrapAccount(
     )
     if (!isCurrent()) return
 
-    if (!mailboxReady || !writes.length || writes.some((url) => !completed.has(url))) {
+    // Without a relay list, the defaults are discovery relays. mailboxReady already requires
+    // at least one of them to have confirmed the read.
+    const missingWrites = latest.has(kinds.RelayList) && writes.some((url) => !completed.has(url))
+    if (!mailboxReady || !writes.length || missingWrites) {
       applyUpdate({
         type: 'readFailed',
         retry: () => {
