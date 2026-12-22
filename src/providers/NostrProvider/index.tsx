@@ -154,6 +154,7 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
   const [accountRead, setAccountRead] = useState<{
     account: TAccountPointer
     complete?: boolean
+    isCurrent?: () => boolean
     retry?: () => void
   }>()
   const currentAccount = useRef(account)
@@ -292,7 +293,7 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
             setAccountRead(undefined)
             break
           case 'accountDataReady':
-            setAccountRead({ account, complete: update.complete })
+            setAccountRead({ account, complete: update.complete, isCurrent: update.isCurrent })
             break
           case 'readFailed':
             setAccountRead({ account, retry: update.retry })
@@ -736,7 +737,15 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
       throw new Error('You need to login first')
     }
 
+    const requiresAccountRead = [
+      kinds.Metadata,
+      ExtendedKind.FAVORITE_RELAYS,
+      ExtendedKind.PINNED_USERS
+    ].includes(draftEvent.kind)
     const checkAttempt = () => {
+      if (requiresAccountRead && !accountRead?.isCurrent?.()) {
+        throw new Error(t('Try again later or check your connection'))
+      }
       attempt?.signal.throwIfAborted()
       if (attempt && !isSameAccount(currentAccount.current, account)) {
         throw new Error(t('Cancelled'))

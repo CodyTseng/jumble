@@ -12,7 +12,7 @@ import type { TRelayList } from '@/types'
 export type AccountUpdate =
   | { type: 'relayListReady'; onChange: (event: Event) => void }
   | { type: 'reading' }
-  | { type: 'accountDataReady'; complete: boolean }
+  | { type: 'accountDataReady'; complete: boolean; isCurrent: () => boolean }
   | { type: 'readFailed'; retry: () => void }
   | { type: 'event'; event: Event }
   | { type: 'relayList'; relayList: TRelayList }
@@ -135,7 +135,10 @@ export async function bootstrapAccount(
       // check every newly configured write relay, even beyond the first four.
       const next = mailboxReady ? [...new Set(relayList.write)] : initialWrites(relayList)
       readInteractions(next)
-      if (next.length === writes.length && next.every((url) => writes.includes(url))) return
+      // The first relay list makes its write relays required, even if they match the defaults.
+      if (previous && next.length === writes.length && next.every((url) => writes.includes(url))) {
+        return
+      }
       if (mailboxReady) {
         applyUpdate({ type: 'reading' })
         for (const url of next) {
@@ -176,7 +179,10 @@ export async function bootstrapAccount(
     }
     const stored =
       event.kind === kinds.RelayList
-        ? await client.updateRelayListCache(event)
+        ? await client.updateRelayListCache(event).catch((error) => {
+            console.error('Failed to cache relay list:', error)
+            return event
+          })
         : await indexedDb.putReplaceableEvent(event).catch((error) => {
             if (event.kind === ExtendedKind.NIP_CD_INSTALLED_COMMANDS) return event
             throw error
@@ -187,6 +193,22 @@ export async function bootstrapAccount(
       await client.updateFollowListCache(stored)
     }
   }
+
+  const onMailboxChange = (event: Event) => {
+    if (!active() || event.pubkey !== pubkey || event.kind !== kinds.RelayList) return
+    const previous = writes
+    apply(event, true)
+    if (mailboxReady && previous !== writes) void sync()
+  }
+
+  client.onRelayList = onMailboxChange
+  signal.addEventListener(
+    'abort',
+    () => {
+      if (client.onRelayList === onMailboxChange) client.onRelayList = undefined
+    },
+    { once: true }
+  )
 
   applyUpdate({ type: 'relayList', relayList })
   applyUpdate({ type: 'notificationsSeenAt', time: storage.getLastReadNotificationTime(pubkey) })
@@ -205,13 +227,6 @@ export async function bootstrapAccount(
 
   // Only a real EOSE confirms a read. A close or timeout merely ends the wait.
   const discoveryFilters = [{ authors: [pubkey], kinds: [kinds.RelayList] }, ...accountFilters]
-  const onMailboxChange = (event: Event) => {
-    if (!active() || event.pubkey !== pubkey || event.kind !== kinds.RelayList) return
-    const previous = writes
-    apply(event, true)
-    if (previous !== writes) void sync()
-  }
-
   const sync = async (retryOnce = false) => {
     const current = ++revision
     clearTimeout(retryTimer)
@@ -247,7 +262,10 @@ export async function bootstrapAccount(
     )
     if (!isCurrent()) return
 
-    if (!mailboxReady || !writes.length || writes.some((url) => !completed.has(url))) {
+    // Without a relay list, the defaults are discovery relays. mailboxReady already requires
+    // at least one of them to have confirmed the read.
+    const missingWrites = latest.has(kinds.RelayList) && writes.some((url) => !completed.has(url))
+    if (!mailboxReady || !writes.length || missingWrites) {
       applyUpdate({
         type: 'readFailed',
         retry: () => {
@@ -259,7 +277,13 @@ export async function bootstrapAccount(
       return
     }
     const complete = defaultRelays.every((url) => completed.has(url))
-    applyUpdate({ type: 'accountDataReady', complete })
+    // A draft may outlive its write targets while signing or looking up relays.
+    const checkedWrites = writes
+    applyUpdate({
+      type: 'accountDataReady',
+      complete,
+      isCurrent: () => active() && writes === checkedWrites
+    })
     if (!complete) {
       // Keep manual edits available while recovering the remaining discovery reads.
       retryTimer = setTimeout(() => {

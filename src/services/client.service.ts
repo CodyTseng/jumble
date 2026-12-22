@@ -58,6 +58,7 @@ class ClientService extends EventTarget {
 
   signer?: ISigner
   pubkey?: string
+  onRelayList?: (event: NEvent) => void
   private pool: IRelayPool
   private externalSeenOn = new BoundedMap<string, Set<string>>({
     maxSize: SEEN_ON_CACHE_MAX_SIZE
@@ -1360,6 +1361,8 @@ class ClientService extends EventTarget {
 
     return relayEvents.map((event) => {
       if (event) {
+        // Publication can be the first lookup to see an updated mailbox in IndexedDB.
+        if (event.pubkey === this.pubkey) this.onRelayList?.(event)
         return getRelayListFromEvent(event, storage.getFilterOutOnionRelays(), (url) =>
           this.isAllowedUserRelay(url, event.pubkey)
         )
@@ -1429,6 +1432,8 @@ class ClientService extends EventTarget {
       const key = `${pubkey}:${kind}`
       const event = eventsMap.get(key)
       if (event) {
+        // Profile refreshes and background lookups also discover the account's relay list.
+        if (kind === kinds.RelayList && pubkey === this.pubkey) this.onRelayList?.(event)
         indexedDb.putReplaceableEvent(event)
         return event
       } else {
