@@ -100,7 +100,7 @@ export type TNip07 = {
 
 export interface ISigner {
   getPublicKey: () => Promise<string>
-  signEvent: (draftEvent: TDraftEvent) => Promise<VerifiedEvent>
+  signEvent: (draftEvent: TDraftEvent, signal?: AbortSignal) => Promise<VerifiedEvent>
   nip04Encrypt: (pubkey: string, plainText: string) => Promise<string>
   nip04Decrypt: (pubkey: string, cipherText: string) => Promise<string>
   nip44Encrypt: (pubkey: string, plainText: string) => Promise<string>

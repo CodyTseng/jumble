@@ -1,5 +1,5 @@
 import {
-  dismissSignerApproval,
+  cancelSignerApprovals,
   getSignerApprovalSnapshot,
   subscribeToSignerApproval
 } from '@/lib/signer-approval'
@@ -41,9 +41,9 @@ export function SidebarSignerApprovalIndicator({ collapsed }: { collapsed: boole
       <button
         type="button"
         className="group bg-secondary text-secondary-foreground hover:bg-secondary/80 flex h-9 w-full items-center justify-center rounded-lg transition-colors"
-        onClick={dismissSignerApproval}
-        aria-label={`${t('Waiting for signer approval...')} ${t('Close')}`}
-        title={t('Waiting for signer approval...')}
+        onClick={cancelSignerApprovals}
+        aria-label={`${t('Waiting for signer approval...')} ${t('Cancel')}`}
+        title={t('Cancel')}
       >
         <Loader2 className="animate-spin group-hover:hidden" />
         <X className="hidden group-hover:block" />
@@ -72,8 +72,8 @@ function SignerApprovalContent({ className }: { className?: string }) {
       <button
         type="button"
         className="hover:bg-secondary-foreground/10 focus-visible:ring-ring flex size-7 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-        onClick={dismissSignerApproval}
-        aria-label={t('Close')}
+        onClick={cancelSignerApprovals}
+        aria-label={t('Cancel')}
       >
         <X className="size-3.5" />
       </button>

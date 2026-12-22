@@ -9,6 +9,7 @@ import {
   createReactionDraftEvent
 } from '@/lib/draft-event'
 import { formatError } from '@/lib/error'
+import { SignerApprovalCancelledError } from '@/lib/signer-approval'
 import { getDefaultRelayUrls } from '@/lib/relay'
 import { cn } from '@/lib/utils'
 import { useNostr } from '@/providers/NostrProvider'
@@ -100,6 +101,7 @@ export default function LikeButton({ stuff }: { stuff: Event | string }) {
         const evt = await publish(reaction, { additionalRelayUrls: seenOn })
         stuffStatsService.updateStuffStatsByEvents([evt])
       } catch (error) {
+        if (error instanceof SignerApprovalCancelledError) return
         const errors = formatError(error)
         errors.forEach((err) => {
           toast.error(`${t('Failed to like')}: ${err}`, { duration: 10_000 })

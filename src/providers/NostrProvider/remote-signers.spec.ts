@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Nip46Pool } from '@/lib/nip46-pool'
+import { cancelSignerApprovals, SignerApprovalCancelledError } from '@/lib/signer-approval'
 
 const mocks = vi.hoisted(() => ({
   release: vi.fn(),
@@ -105,6 +106,74 @@ describe('remote signer failure cleanup', () => {
     expect(client.acquireSignerRelayUrls).toHaveBeenCalledWith([relay])
     expect(mocks.release).toHaveBeenCalledOnce()
     expect(signer.signer).toBeNull()
+  })
+
+  it.each(['bunker', 'nostrconnect'] as const)(
+    'reuses the five-minute signer after cancellation and ends approvals on %s logout',
+    async (type) => {
+      const pointer = { pubkey, relays: [relay], secret: 'test' }
+      const connection = {
+        bp: pointer,
+        getPublicKey: vi.fn(async () => pubkey),
+        signEvent: vi.fn(() => new Promise(() => {})),
+        close: vi.fn()
+      }
+      if (type === 'bunker') mocks.fromBunker.mockReturnValueOnce(connection)
+      else mocks.fromURI.mockResolvedValueOnce(connection)
+      const signer =
+        type === 'bunker'
+          ? new BunkerSigner()
+          : new NostrConnectionSigner(
+              new Uint8Array(32),
+              `nostrconnect://${pubkey}?relay=${encodeURIComponent(relay)}&secret=test`
+            )
+      if (signer instanceof BunkerSigner) {
+        await signer.restore(`bunker://${pubkey}?relay=${encodeURIComponent(relay)}`, pubkey)
+      } else {
+        await signer.login()
+      }
+
+      const loginCall = (type === 'bunker' ? mocks.fromBunker : mocks.fromURI).mock.lastCall!
+      expect(loginCall[2].timeout).toBe(300_000)
+      const draft = { kind: 1, created_at: 1, tags: [], content: 'test' }
+      const cancelled = expect(signer.signEvent(draft)).rejects.toBeInstanceOf(
+        SignerApprovalCancelledError
+      )
+      await Promise.resolve()
+      cancelSignerApprovals()
+      await cancelled
+      expect(connection.close).not.toHaveBeenCalled()
+
+      const rejected = expect(signer.signEvent(draft)).rejects.toBeInstanceOf(
+        SignerApprovalCancelledError
+      )
+      await Promise.resolve()
+      expect(connection.signEvent).toHaveBeenCalledTimes(2)
+      expect(mocks.fromBunker).toHaveBeenCalledTimes(type === 'bunker' ? 1 : 0)
+      await signer.close()
+      await rejected
+      expect(connection.close).toHaveBeenCalledOnce()
+    }
+  )
+
+  it('keeps the 30-second public key lookup deadline during nostrconnect login', async () => {
+    vi.useFakeTimers()
+    const close = vi.fn()
+    mocks.fromURI.mockResolvedValueOnce({
+      bp: { pubkey, relays: [relay], secret: 'test' },
+      getPublicKey: () => new Promise(() => {}),
+      close
+    })
+    const signer = new NostrConnectionSigner(
+      new Uint8Array(32),
+      `nostrconnect://${pubkey}?relay=${encodeURIComponent(relay)}&secret=test`
+    )
+    const login = expect(signer.login()).rejects.toThrow('getPublicKey timeout')
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await login
+    expect(close).toHaveBeenCalledOnce()
   })
 
   it('releases the pairing subscription when nostrconnect login fails', async () => {

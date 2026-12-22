@@ -13,6 +13,7 @@ import { getProfileFromEvent } from '@/lib/event-metadata'
 import { formatPubkey, pubkeyToNpub } from '@/lib/pubkey'
 import type { PublishAttempt } from '@/lib/publish-attempt'
 import { isSameAccount } from '@/lib/account'
+import { SignerApprovalCancelledError } from '@/lib/signer-approval'
 import { isAndroid } from '@/lib/platform'
 import client from '@/services/client.service'
 import customEmojiService from '@/services/custom-emoji.service'
@@ -165,11 +166,12 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
   const signerRef = useRef<ISigner | null>(null)
   const setSigner = (next: ISigner | null) => {
     const previous = signerRef.current
-    if (
-      previous !== next &&
-      (previous instanceof BunkerSigner || previous instanceof NostrConnectionSigner)
-    ) {
-      void previous.close().catch(console.error)
+    if (previous !== next) {
+      if (previous instanceof Nip07Signer) {
+        previous.close()
+      } else if (previous instanceof BunkerSigner || previous instanceof NostrConnectionSigner) {
+        void previous.close().catch(console.error)
+      }
     }
     signerRef.current = next
     setSignerState(next)
@@ -721,8 +723,9 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const signEvent = async (draftEvent: TDraftEvent) => {
-    const event = await signer?.signEvent(draftEvent)
+  const signEvent = async (draftEvent: TDraftEvent, signal?: AbortSignal) => {
+    if (signer !== signerRef.current) throw new SignerApprovalCancelledError()
+    const event = await signer?.signEvent(draftEvent, signal)
     if (!event) {
       throw new Error('sign event failed')
     }
@@ -747,9 +750,7 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
         throw new Error(t('Try again later or check your connection'))
       }
       attempt?.signal.throwIfAborted()
-      if (attempt && !isSameAccount(currentAccount.current, account)) {
-        throw new Error(t('Cancelled'))
-      }
+      if (signer !== signerRef.current) throw new SignerApprovalCancelledError()
     }
     checkAttempt()
     const draft = JSON.parse(JSON.stringify(draftEvent)) as TDraftEvent
@@ -763,9 +764,9 @@ export function NostrProvider({ children }: { children: React.ReactNode }) {
       )
       checkAttempt()
       attempt?.setDifficulty()
-      event = await signEvent(unsignedEvent)
+      event = await signEvent(unsignedEvent, attempt?.signal)
     } else {
-      event = await signEvent(draft)
+      event = await signEvent(draft, attempt?.signal)
     }
 
     checkAttempt()

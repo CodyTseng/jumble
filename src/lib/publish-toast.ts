@@ -3,6 +3,7 @@ import i18n from '@/i18n'
 import type { MouseEvent } from 'react'
 import { toast } from 'sonner'
 import type { PublishAttempt } from './publish-attempt'
+import { SignerApprovalCancelledError } from './signer-approval'
 
 export function showPublishToast({
   promise,
@@ -71,6 +72,11 @@ export function showPublishToast({
     (error: unknown) => {
       cleanup()
       if (cancelled) return
+      if (error instanceof SignerApprovalCancelledError) {
+        if (error.source === 'user') cancel()
+        else toast.dismiss(id)
+        return
+      }
       toast.error(failure(error), {
         id,
         description: undefined,

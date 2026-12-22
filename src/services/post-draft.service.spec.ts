@@ -82,7 +82,7 @@ describe('post PoW progress', () => {
     })
     finishMining(signed)
     await result
-    expect(first.signer.signEvent).toHaveBeenCalledWith(signed)
+    expect(first.signer.signEvent).toHaveBeenCalledWith(signed, expect.any(AbortSignal))
     expect(client.publishEvent).toHaveBeenCalledTimes(2)
   })
 
@@ -125,7 +125,9 @@ describe('parallel post signing and relay lookup', () => {
     )
 
     const { result } = send(draft)
-    await vi.waitFor(() => expect(draft.signer.signEvent).toHaveBeenCalledWith(draft.draftEvent))
+    await vi.waitFor(() =>
+      expect(draft.signer.signEvent).toHaveBeenCalledWith(draft.draftEvent, expect.any(AbortSignal))
+    )
     await Promise.resolve()
     expect(indexedDb.putPostDraft).not.toHaveBeenCalled()
     expect(client.publishEvent).not.toHaveBeenCalled()

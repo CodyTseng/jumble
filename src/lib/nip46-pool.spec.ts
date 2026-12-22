@@ -10,6 +10,12 @@ import { BunkerSigner } from 'nostr-tools/nip46'
 import { v2 as nip44 } from 'nostr-tools/nip44'
 import { Nip46Pool } from './nip46-pool'
 import { SmartPool } from './smart-pool'
+import {
+  SIGNER_TIMEOUT_MS,
+  withSignerApproval,
+  cancelSignerApprovals,
+  SignerApprovalCancelledError
+} from './signer-approval'
 
 vi.mock('./nostr-verifier', async () => {
   const { verifyEvent } = await import('nostr-tools/pure')
@@ -27,6 +33,7 @@ class FakeWebSocket {
   readyState = 0
   subscriptions = new Map<string, Filter[]>()
   sent: unknown[][] = []
+  handleSignature?: (reply: (error?: string) => void) => void
   onopen: (() => void) | null = null
   onclose: ((event: { message: string }) => void) | null = null
   onerror: (() => void) | null = null
@@ -59,20 +66,27 @@ class FakeWebSocket {
           : method === 'get_public_key'
             ? remotePubkey
             : 'pong'
-      const response = finalizeEvent(
-        {
-          kind: 24133,
-          created_at: Math.floor(Date.now() / 1000),
-          tags: [['p', payload.pubkey]],
-          content: nip44.encrypt(JSON.stringify({ id, result }), conversationKey)
-        },
-        remoteSecret
-      )
-      for (const [subId, subFilters] of this.subscriptions) {
-        if (subFilters.some((filter) => matchFilter(filter, response))) {
-          this.receive(['EVENT', subId, response])
+      const reply = (error?: string) => {
+        const response = finalizeEvent(
+          {
+            kind: 24133,
+            created_at: Math.floor(Date.now() / 1000),
+            tags: [['p', payload.pubkey]],
+            content: nip44.encrypt(
+              JSON.stringify(error ? { id, error } : { id, result }),
+              conversationKey
+            )
+          },
+          remoteSecret
+        )
+        for (const [subId, subFilters] of this.subscriptions) {
+          if (subFilters.some((filter) => matchFilter(filter, response))) {
+            this.receive(['EVENT', subId, response])
+          }
         }
       }
+      if (method === 'sign_event' && this.handleSignature) this.handleSignature(reply)
+      else reply()
     }
   }
 
@@ -109,7 +123,7 @@ describe('NIP-46 managed relay transport', () => {
         relays: [URL],
         secret: null
       },
-      { pool: new Nip46Pool(pool) }
+      { pool: new Nip46Pool(pool), timeout: SIGNER_TIMEOUT_MS }
     )
   })
 
@@ -244,6 +258,48 @@ describe('NIP-46 managed relay transport', () => {
     await signer.ping()
     expect(FakeWebSocket.instances.at(-1)).not.toBe(socket)
     expect(FakeWebSocket.instances.at(-1)!.subscriptions.size).toBe(1)
+  })
+
+  it('shares a single subscription across slow approvals, cancellation and retry', async () => {
+    await signer.ping()
+    const socket = FakeWebSocket.instances[0]
+    const [subscriptionId] = socket.subscriptions.keys()
+    const replies: Array<(error?: string) => void> = []
+    socket.handleSignature = (reply) => replies.push(reply)
+    const draft = { kind: 1, created_at: 1, tags: [], content: 'test' }
+    const sign = () => withSignerApproval(() => signer.signEvent(draft))
+    const publish = vi.fn()
+    const cancelled = expect(sign().then(publish)).rejects.toBeInstanceOf(
+      SignerApprovalCancelledError
+    )
+    await vi.advanceTimersByTimeAsync(1_000)
+    cancelSignerApprovals()
+    await cancelled
+
+    const retry = sign()
+    const denied = expect(sign()).rejects.toThrow('denied by signer')
+    replies[0]()
+    await vi.advanceTimersByTimeAsync(299_999)
+    expect([...socket.subscriptions.keys()]).toEqual([subscriptionId])
+    replies[2]('denied by signer')
+    replies[1]()
+    await denied
+    await expect(retry).resolves.toMatchObject({ pubkey: remotePubkey, content: draft.content })
+    expect(publish).not.toHaveBeenCalled()
+    expect(socket.subscriptions.size).toBe(1)
+  })
+
+  it('expires a silent NIP-46 request after five minutes without closing the signer', async () => {
+    await signer.ping()
+    const socket = FakeWebSocket.instances[0]
+    socket.handleSignature = () => {}
+    const draft = { kind: 1, created_at: 1, tags: [], content: 'test' }
+    const timeout = expect(signer.signEvent(draft)).rejects.toThrow('timeout after 300000ms')
+    await vi.advanceTimersByTimeAsync(300_000)
+    await timeout
+    socket.handleSignature = undefined
+    await expect(signer.signEvent(draft)).resolves.toMatchObject({ content: draft.content })
+    expect(socket.subscriptions.size).toBe(1)
   })
 
   it('resubscribes on the next request after a terminal CLOSED response', async () => {
