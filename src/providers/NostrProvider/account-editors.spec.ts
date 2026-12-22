@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import MailboxSetting from '@/components/MailboxSetting'
+import { getProfileFromEvent } from '@/lib/event-metadata'
 import ProfileEditorPage from '@/pages/secondary/ProfileEditorPage'
 import RizfulPage from '@/pages/secondary/RizfulPage'
 import { connectNWC } from '@getalby/bitcoin-connect'
@@ -17,10 +18,14 @@ vi.mock('@/layouts/SecondaryPageLayout', () => ({
     children
   ]
 }))
-vi.mock('@/lib/pubkey', () => ({ generateImageByPubkey: () => '' }))
+vi.mock('@/lib/pubkey', () => ({
+  generateImageByPubkey: () => 'avatar.png',
+  pubkeyToNpub: () => ''
+}))
 vi.mock('@/lib/draft-event', () => ({
   createProfileDraftEvent: (content: string) => ({ content })
 }))
+vi.mock('@/services/client.service', () => ({ default: {} }))
 vi.mock('@/services/lightning.service', () => ({ default: {} }))
 vi.mock('@/services/local-storage.service', () => ({
   default: { getDefaultZapSats: () => 0, getDefaultZapComment: () => '', getQuickZap: () => false }
@@ -42,6 +47,15 @@ vi.mock('@/components/MailboxSetting/RelayCountWarning', () => ({ default: () =>
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+function type(mount: HTMLElement, selector: string, value: string) {
+  return act(async () => {
+    const input = mount.querySelector(selector)!
+    const prototype = Object.getPrototypeOf(input)
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
 
 it('opens the mailbox and profile editors independently, even with no prior events', async () => {
   const mount = document.createElement('div')
@@ -116,16 +130,10 @@ it('keeps edits and incorporates newer untouched profile and mailbox data', asyn
       )
     )
   }
-  const type = (selector: string, value: string) =>
-    act(async () => {
-      const input = mount.querySelector(selector)!
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
   try {
     await render('old')
-    await type('#profile-username-input', 'my draft')
-    await type('input[placeholder="Add a new relay"]', 'wss://mine.example/')
+    await type(mount, '#profile-username-input', 'my draft')
+    await type(mount, 'input[placeholder="Add a new relay"]', 'wss://mine.example/')
     await act(async () =>
       mount
         .querySelector<HTMLButtonElement>('input[placeholder="Add a new relay"] + button')!
@@ -141,6 +149,72 @@ it('keeps edits and incorporates newer untouched profile and mailbox data', asyn
     await act(async () => root.unmount())
   }
 })
+
+const separateNames = { name: 'handle', display_name: 'Display', displayName: 'Legacy' }
+const lateNames = { name: 'new-handle', display_name: 'Latest' }
+const syncedNames = (name: string) => ({ name, display_name: name, displayName: name })
+
+it.each([
+  { scenario: 'bio only', edits: [], expected: separateNames },
+  { scenario: 'NIP-05 fallback', initial: { nip05: 'bob@example.com' }, edits: [], expected: {} },
+  { scenario: 'rename', edits: ['New'], expected: syncedNames('New') },
+  { scenario: 'clear', edits: [''], expected: syncedNames('') },
+  { scenario: 'revert', edits: ['New', 'Display'], expected: separateNames },
+  {
+    scenario: 'newer profile after reverting',
+    edits: ['New', 'Display'],
+    late: lateNames,
+    expected: lateNames
+  },
+  {
+    scenario: 'newer profile matches the draft',
+    edits: ['Latest'],
+    late: lateNames,
+    expected: lateNames
+  }
+])(
+  'saves profile names correctly ($scenario)',
+  async ({ initial = separateNames, edits, late, expected }) => {
+    const mount = document.createElement('div')
+    const root = createRoot(mount)
+    const account = { pubkey: 'a'.repeat(64), signerType: 'nip-07' as const }
+    const publish = vi.fn()
+    const render = (fields: Record<string, string>) => {
+      const profileEvent = {
+        pubkey: account.pubkey,
+        id: '1',
+        sig: '',
+        kind: 0,
+        created_at: 100,
+        tags: [],
+        content: JSON.stringify({ ...fields, about: 'before' })
+      }
+      vi.mocked(useNostr, { partial: true }).mockReturnValue({
+        account,
+        isAccountDataReady: true,
+        profileEvent,
+        profile: getProfileFromEvent(profileEvent),
+        publish,
+        updateProfileEvent: vi.fn()
+      })
+      return act(async () => root.render(createElement(ProfileEditorPage, {})))
+    }
+    try {
+      await render(initial)
+      await type(mount, '#profile-about-textarea', 'after')
+      for (const value of edits) await type(mount, '#profile-username-input', value)
+      if (late) await render(late)
+      await act(async () => mount.querySelector('button')!.click())
+      expect(publish).toHaveBeenCalledOnce()
+      const content = JSON.parse(publish.mock.calls[0][0].content)
+      expect(content.about).toBe('after')
+      const { name, display_name, displayName } = content
+      expect({ name, display_name, displayName }).toEqual(expected)
+    } finally {
+      await act(async () => root.unmount())
+    }
+  }
+)
 
 it.each([false, true])(
   'keeps wallet changes after leaving setup only for the same session (switched: %s)',
