@@ -1,3 +1,6 @@
+import { t } from 'i18next'
+
+export const SIGNER_TIMEOUT_MS = 5 * 60_000
 const SHOW_DELAY_MS = 1000
 
 const pending = new Set<AbortController>()
@@ -33,7 +36,7 @@ export function cancelSignerApprovals() {
 }
 
 export async function withSignerApproval<T>(
-  request: (signal: AbortSignal) => Promise<T>,
+  request: () => Promise<T>,
   ...signals: AbortSignal[]
 ): Promise<T> {
   const controller = new AbortController()
@@ -45,6 +48,9 @@ export async function withSignerApproval<T>(
   }
   pending.add(controller)
 
+  const timeout = setTimeout(() => {
+    controller.abort(new Error(t('Signer did not respond in time')))
+  }, SIGNER_TIMEOUT_MS)
   let rejectOnAbort!: () => void
   const aborted = new Promise<never>((_, reject) => {
     rejectOnAbort = () => reject(signal.reason)
@@ -55,13 +61,14 @@ export async function withSignerApproval<T>(
     const result = await Promise.race([
       Promise.resolve().then(() => {
         signal.throwIfAborted()
-        return request(signal)
+        return request()
       }),
       aborted
     ])
     signal.throwIfAborted()
     return result
   } finally {
+    clearTimeout(timeout)
     signal.removeEventListener('abort', rejectOnAbort)
     pending.delete(controller)
     if (pending.size === 0) {

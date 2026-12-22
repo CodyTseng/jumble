@@ -61,8 +61,8 @@ export default function RepostButton({ stuff }: { stuff: Event | string }) {
         const evt = await publish(repost)
         stuffStatsService.updateStuffStatsByEvents([evt])
       } catch (error) {
-        if (error instanceof SignerApprovalCancelledError) return
         const errors = formatError(error)
+        if (error instanceof SignerApprovalCancelledError) return
         errors.forEach((err) => {
           toast.error(`${t('Failed to repost')}: ${err}`, { duration: 10_000 })
         })

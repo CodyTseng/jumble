@@ -16,15 +16,10 @@ export class Nip46Pool extends AbstractSimplePool {
 
   constructor(
     private readonly managedPool: IRelayPool,
-    private readonly permissions?: { urls: string[]; acquire: (urls: string[]) => () => void },
-    private readonly closeOnDisconnect = false
+    private readonly permissions?: { urls: string[]; acquire: (urls: string[]) => () => void }
   ) {
     super({ verifyEvent, maxWaitForConnection: 10_000 })
     this.configuredUrls = new Set(permissions?.urls.map(normalizeUrl))
-  }
-
-  forSigning() {
-    return new Nip46Pool(this.managedPool, this.permissions, true)
   }
 
   private acquire(urls: string[]) {
@@ -47,7 +42,6 @@ export class Nip46Pool extends AbstractSimplePool {
     const onauth = params.onauth
     const sub = subscribeRelays(this.managedPool, urls.map(normalizeUrl), [filter], {
       onevent: params.onevent,
-      closeOnDisconnect: this.closeOnDisconnect,
       alreadyHaveEvent: (id) => {
         if (params.alreadyHaveEvent?.(id) || seen.has(id)) return true
         seen.add(id)
@@ -58,7 +52,7 @@ export class Nip46Pool extends AbstractSimplePool {
       },
       onclose: (url, reason) => reasons.push({ url, reason }),
       onAllClose: () => {
-        close()
+        release()
         params.onclose?.(reasons)
       },
       getAuthenticator: () =>
@@ -66,10 +60,10 @@ export class Nip46Pool extends AbstractSimplePool {
     })
 
     const close = (reason?: string) => {
-      if (!this.closers.delete(close)) return
       params.abort?.removeEventListener('abort', abort)
       sub.close(reason)
       release()
+      this.closers.delete(close)
     }
     const abort = () => close(String(params.abort?.reason ?? 'aborted'))
     this.closers.add(close)

@@ -6,6 +6,8 @@ import {
   withSignerApproval
 } from './signer-approval'
 
+vi.mock('i18next', () => ({ t: (key: string) => key }))
+
 describe('signer approval status', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => {
@@ -24,6 +26,22 @@ describe('signer approval status', () => {
     reply.resolve('signed')
     await expect(signing).resolves.toBe('signed')
     expect(getSignerApprovalSnapshot()).toBe(false)
+  })
+
+  it('times out at five minutes, hides the indicator and ignores a late approval', async () => {
+    const reply = pendingReply()
+    const publish = vi.fn()
+    const timedOut = expect(withSignerApproval(() => reply.promise).then(publish)).rejects.toThrow(
+      'Signer did not respond in time'
+    )
+    await vi.advanceTimersByTimeAsync(299_999)
+    expect(getSignerApprovalSnapshot()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    await timedOut
+    expect(getSignerApprovalSnapshot()).toBe(false)
+    reply.resolve('late')
+    await Promise.resolve()
+    expect(publish).not.toHaveBeenCalled()
   })
 
   it('cancels the current batch and discards late signatures without affecting a retry', async () => {

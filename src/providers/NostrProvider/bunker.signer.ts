@@ -1,12 +1,15 @@
 import { openExternalUrl } from '@/lib/native-system'
 import { Nip46Pool } from '@/lib/nip46-pool'
 import client from '@/services/client.service'
-import { SignerApprovalCancelledError } from '@/lib/signer-approval'
+import {
+  SIGNER_TIMEOUT_MS,
+  SignerApprovalCancelledError,
+  withSignerApproval
+} from '@/lib/signer-approval'
 import { ISigner, TDraftEvent } from '@/types'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { generateSecretKey } from 'nostr-tools'
 import { BunkerSigner as NBunkerSigner, parseBunkerInput } from 'nostr-tools/nip46'
-import { signWithNip46Approval } from './nip-46-signing'
 
 // How long to wait for the initial NIP-46 connection before giving up, so a
 // silent (unreachable relay / signer) connection does not hang forever.
@@ -42,6 +45,7 @@ export class BunkerSigner implements ISigner {
     try {
       this.signer = NBunkerSigner.fromBunker(this.clientSecretKey, bunkerPointer, {
         pool: this.pool,
+        timeout: SIGNER_TIMEOUT_MS,
         onauth: (url) => {
           openExternalUrl(url)
         }
@@ -99,14 +103,12 @@ export class BunkerSigner implements ISigner {
   }
 
   async signEvent(draftEvent: TDraftEvent, signal?: AbortSignal) {
-    if (!this.signer || !this.pool) {
+    const signer = this.signer
+    if (!signer) {
       throw new Error('Not logged in')
     }
-    return signWithNip46Approval(
-      this.clientSecretKey,
-      this.signer.bp,
-      this.pool,
-      draftEvent,
+    return withSignerApproval(
+      () => signer.signEvent(draftEvent),
       this.signing.signal,
       ...(signal ? [signal] : [])
     )
